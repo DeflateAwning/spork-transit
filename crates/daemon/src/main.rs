@@ -1,12 +1,15 @@
 //! Follows every configured feed and logs what it publishes.
 
 mod alerts;
+mod cadence;
 mod fetch;
 mod static_feed;
 mod tracker;
 
+use std::hash::{DefaultHasher, Hasher};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::Parser;
@@ -15,9 +18,9 @@ use spork_core::db;
 use spork_core::realtime::decode_feed;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::block_in_place;
-use tokio::time::MissedTickBehavior;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
+use cadence::{Cadence, Poll};
 use fetch::{Fetched, Outcome, Source};
 use tracker::Tracker;
 
@@ -62,8 +65,15 @@ async fn main() -> Result<()> {
             client.clone(),
         ));
         let conn = db::open(&config.database)?;
-        let period = Duration::from_secs(config.realtime_poll_secs);
-        tasks.spawn(follow_realtime(conn, feed_id, key, feed, client.clone(), period));
+        tasks.spawn(follow_realtime(
+            conn,
+            feed_id,
+            key,
+            feed,
+            client.clone(),
+            config.realtime_poll_secs as f64,
+            config.realtime_min_poll_secs as f64,
+        ));
     }
     tokio::select! {
         Some(ended) = tasks.join_next() => ended?,
@@ -83,47 +93,98 @@ async fn stop_requested() {
     }
 }
 
+/// Poll each realtime file on its own schedule; they don't refresh together.
 async fn follow_realtime(
-    mut conn: rusqlite::Connection,
+    conn: rusqlite::Connection,
     feed_id: i64,
     key: String,
     feed: FeedConfig,
     client: reqwest::Client,
-    period: Duration,
+    fallback: f64,
+    fastest: f64,
 ) -> Result<()> {
-    let source = |name, url: &Option<String>| {
-        url.as_ref().map(|url| Source::new(name, url, &feed, Duration::from_secs(25)))
-    };
-    let mut vehicles = source("vehicle_positions", &feed.realtime_feeds.vehicle_positions);
-    let mut trips = source("trip_update", &feed.realtime_feeds.trip_update);
-    let mut alerts = source("alerts", &feed.realtime_feeds.alerts);
-    let mut tracker = Tracker::new(feed_id, feed.clone());
-
-    let mut ticker = tokio::time::interval(period);
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    loop {
-        ticker.tick().await;
-        let (v, t, a) =
-            tokio::join!(get(&mut vehicles, &client), get(&mut trips, &client), get(&mut alerts, &client));
-        let now = jiff::Timestamp::now().as_second();
-        // A failure in one source must not hold back the others.
-        block_in_place(|| {
-            for (kind, result) in [(Kind::Vehicles, v), (Kind::Trips, t), (Kind::Alerts, a)] {
-                let Some((name, result)) = result else { continue };
-                if let Err(e) = handle(&mut conn, &mut tracker, &feed, kind, name, result, now) {
-                    error!(feed = key, source = name, "{e:#}");
+    let store = Mutex::new((conn, Tracker::new(feed_id, feed.clone())));
+    let follow = async |kind, name, url: &Option<String>| {
+        let Some(url) = url else { return };
+        let mut source = Source::new(name, url, &feed, Duration::from_secs(25));
+        let started = Instant::now();
+        let mut cadence = Cadence::new(0.0, fallback, fastest, fastrand::u64(..));
+        let mut last_body = None;
+        let mut period: Option<f64> = None;
+        // Times in a row that the file was cut short.
+        let mut cut_short = 0;
+        loop {
+            let asked = started.elapsed().as_secs_f64();
+            let mut result = source.fetch(&client).await;
+            // For servers without ETags.
+            if let Ok(Fetched::New { bytes, .. }) = &result {
+                let body = Some(hash(bytes));
+                if body == last_body {
+                    result = Ok(Fetched::Unchanged);
                 }
+                last_body = body;
             }
-        });
-    }
+            let poll = match &result {
+                // The rest of a file we already know is new.
+                Ok(Fetched::New { .. }) if cut_short > 0 => Poll::Unchanged,
+                Ok(Fetched::New { .. }) => Poll::New,
+                Ok(Fetched::Unchanged) => Poll::Unchanged,
+                Err(_) => Poll::Failed { retry_after: source.retry_after },
+            };
+            let new = matches!(poll, Poll::New);
+            let still_cut_short = cut_short > 0 && matches!(result, Ok(Fetched::Unchanged));
+            let mut next = cadence.after_poll(asked, poll);
+            if new && let Some(window) = cadence.last_window() {
+                debug!(feed = key, source = name, "refreshed at most {window:.1} s before we looked");
+            }
+            let learned = cadence.rhythm().map(|r| r.period);
+            let same = match (learned, period) {
+                (Some(a), Some(b)) => (a - b).abs() < 2.0,
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            if !same {
+                match learned {
+                    Some(secs) => info!(feed = key, source = name, "refreshes about every {secs:.0} s"),
+                    None => info!(feed = key, source = name, "no regular refreshes at the moment"),
+                }
+                period = learned;
+            }
+
+            let now = jiff::Timestamp::now().as_second();
+            block_in_place(|| {
+                let (conn, tracker) = &mut *store.lock().unwrap();
+                match handle(conn, tracker, &feed, kind, name, result, now) {
+                    // We probably caught it being written. Look again soon, but
+                    // not forever: some files are left that way.
+                    Ok(incomplete) if (incomplete || still_cut_short) && cut_short < 3 => {
+                        cut_short += 1;
+                        source.etag = None;
+                        next = next.min(asked + fastest);
+                    }
+                    Ok(_) => cut_short = 0,
+                    Err(e) => {
+                        cut_short = 0;
+                        error!(feed = key, source = name, "{e:#}");
+                    }
+                }
+            });
+            tokio::time::sleep_until((started + Duration::from_secs_f64(next)).into()).await;
+        }
+    };
+    let urls = &feed.realtime_feeds;
+    tokio::join!(
+        follow(Kind::Vehicles, "vehicle_positions", &urls.vehicle_positions),
+        follow(Kind::Trips, "trip_update", &urls.trip_update),
+        follow(Kind::Alerts, "alerts", &urls.alerts),
+    );
+    // Only a feed without any realtime files gets here.
+    std::future::pending().await
 }
 
-async fn get(
-    source: &mut Option<Source>,
-    client: &reqwest::Client,
-) -> Option<(&'static str, Result<Fetched>)> {
-    let source = source.as_mut()?;
-    Some((source.name, source.fetch(client).await))
+fn hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
 }
 
 #[derive(Clone, Copy)]
@@ -133,6 +194,7 @@ enum Kind {
     Alerts,
 }
 
+/// Store what a poll returned. Returns whether the file was cut short.
 fn handle(
     conn: &mut rusqlite::Connection,
     tracker: &mut Tracker,
@@ -141,12 +203,13 @@ fn handle(
     name: &str,
     result: Result<Fetched>,
     now: i64,
-) -> Result<()> {
+) -> Result<bool> {
     let feed_id = tracker.feed_id;
     let bytes = match result {
         Ok(Fetched::New { bytes, .. }) => bytes,
         Ok(Fetched::Unchanged) => {
-            return fetch::record_poll(conn, feed_id, name, now, Outcome::Unchanged);
+            fetch::record_poll(conn, feed_id, name, now, Outcome::Unchanged)?;
+            return Ok(false);
         }
         Err(error) => {
             let outcome = Outcome::Error { error: &error, incomplete: false };
@@ -160,7 +223,8 @@ fn handle(
         warn!(source = name, bytes = bytes.len(), kept = feed.entities.len(), "feed file was cut short");
         if feed.entities.is_empty() {
             let error = &anyhow::anyhow!("the feed file was unreadable");
-            return fetch::record_poll(conn, feed_id, name, now, Outcome::Error { error, incomplete });
+            fetch::record_poll(conn, feed_id, name, now, Outcome::Error { error, incomplete })?;
+            return Ok(true);
         }
     }
     let feed_ts = feed.timestamp.filter(|&t| fetch::plausible(t, now)).unwrap_or(now);
@@ -172,5 +236,5 @@ fn handle(
     }
     fetch::record_poll(&tx, feed_id, name, now, Outcome::New { feed_ts: Some(feed_ts), incomplete })?;
     tx.commit()?;
-    Ok(())
+    Ok(incomplete)
 }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::StatusCode;
-use reqwest::header::{ETAG, IF_NONE_MATCH};
+use reqwest::header::{ETAG, IF_NONE_MATCH, RETRY_AFTER};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use spork_core::config::{Config, FeedConfig};
 
@@ -13,6 +13,8 @@ pub struct Source {
     headers: Vec<(String, String)>,
     timeout: Duration,
     pub etag: Option<String>,
+    /// Seconds the server asked us to wait, if the last fetch was refused.
+    pub retry_after: Option<f64>,
 }
 
 pub enum Fetched {
@@ -23,10 +25,11 @@ pub enum Fetched {
 impl Source {
     pub fn new(name: &'static str, url: &str, feed: &FeedConfig, timeout: Duration) -> Self {
         let headers = feed.headers.clone().into_iter().collect();
-        Source { name, url: url.into(), headers, timeout, etag: None }
+        Source { name, url: url.into(), headers, timeout, etag: None, retry_after: None }
     }
 
     pub async fn fetch(&mut self, client: &reqwest::Client) -> Result<Fetched> {
+        self.retry_after = None;
         let mut request = client.get(&self.url).timeout(self.timeout);
         for (name, value) in &self.headers {
             request = request.header(name, value);
@@ -39,7 +42,11 @@ impl Source {
         match response.status() {
             StatusCode::NOT_MODIFIED => return Ok(Fetched::Unchanged),
             StatusCode::OK => {}
-            other => bail!("{} returned {other}", self.name),
+            other => {
+                let wait = response.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok());
+                self.retry_after = wait.and_then(|v| v.parse::<u32>().ok()).map(f64::from);
+                bail!("{} returned {other}", self.name)
+            }
         }
         let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(String::from);
         let bytes = response.bytes().await.map_err(|e| e.without_url())?.to_vec();

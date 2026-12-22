@@ -2,7 +2,11 @@
 database = "data/spork.db"
 archive_dir = "data/gtfs"
 
-# Calgary republishes every 30 s or so. Unchanged files cost only a 304.
+# The daemon learns when each realtime feed refreshes (Calgary: about every
+# 30 s) and polls around those times, at most this close together. It averages
+# up to 6 polls a minute. Unchanged files cost only a 304.
+realtime_min_poll_secs = 3
+# Used while a feed shows no regular rhythm.
 realtime_poll_secs = 15
 static_poll_secs = 21600
 

@@ -14,8 +14,12 @@ pub struct Config {
     pub archive_dir: PathBuf,
     #[serde(default = "default_user_agent")]
     pub user_agent: String,
+    /// How often to poll realtime feeds that refresh at no regular rate.
     #[serde(default = "default_poll")]
     pub realtime_poll_secs: u64,
+    /// The closest together that polls of one realtime feed may be.
+    #[serde(default = "default_min_poll")]
+    pub realtime_min_poll_secs: u64,
     #[serde(default = "default_static_poll")]
     pub static_poll_secs: u64,
     pub feeds: BTreeMap<String, FeedConfig>,
@@ -73,6 +77,9 @@ fn default_user_agent() -> String {
 fn default_poll() -> u64 {
     15
 }
+fn default_min_poll() -> u64 {
+    3
+}
 fn default_static_poll() -> u64 {
     6 * 3600
 }
@@ -84,6 +91,10 @@ impl Config {
         let config: Config = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         ensure!(!config.feeds.is_empty(), "config has no feeds");
         ensure!(config.realtime_poll_secs >= 5, "realtime_poll_secs must be at least 5");
+        ensure!(
+            (1..=config.realtime_poll_secs).contains(&config.realtime_min_poll_secs),
+            "realtime_min_poll_secs must be from 1 to realtime_poll_secs"
+        );
         ensure!(config.static_poll_secs >= 60, "static_poll_secs must be at least 60");
         Ok(config)
     }

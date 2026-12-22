@@ -15,3 +15,6 @@ rusqlite.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }

@@ -108,25 +108,32 @@ pub struct ScheduledTrip {
     pub duration: i32,
 }
 
-/// The newest version that has any service on `date`. Agencies publish the next
-/// period's schedule early, so the newest version overall may not cover today.
+/// The version published most recently that has any service on `date`. Agencies
+/// publish the next period's schedule early, so the latest overall may not cover
+/// today. They also withdraw schedules by publishing an older one again, so what
+/// counts is when a version was last seen, not when it was first stored.
 pub fn version_for_date(conn: &Connection, feed_id: i64, date: Date) -> Result<Option<i64>> {
     Ok(conn
         .prepare_cached(
             "SELECT id FROM feed_versions v WHERE feed_id = ?1
              AND EXISTS (SELECT 1 FROM service_dates d WHERE d.version_id = v.id AND d.date = ?2)
-             ORDER BY id DESC LIMIT 1",
+             ORDER BY last_seen_at DESC, id DESC LIMIT 1",
         )?
         .query_row(params![feed_id, date.to_string()], |r| r.get(0))
         .optional()?)
 }
 
-/// The version for `date`, or simply the newest if none covers it.
+/// The version for `date`, or simply the latest if none covers it.
 pub fn version_or_latest(conn: &Connection, feed_id: i64, date: Date) -> Result<Option<i64>> {
     if let Some(v) = version_for_date(conn, feed_id, date)? {
         return Ok(Some(v));
     }
-    Ok(conn.query_row("SELECT max(id) FROM feed_versions WHERE feed_id = ?1", [feed_id], |r| r.get(0))?)
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM feed_versions WHERE feed_id = ?1 ORDER BY last_seen_at DESC, id DESC LIMIT 1",
+        )?
+        .query_row([feed_id], |r| r.get(0))
+        .optional()?)
 }
 
 /// Work out which day's instance of a trip is running at `now`. A trip that

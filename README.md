@@ -1,8 +1,9 @@
 # Spork Transit
 
 Logs everything a transit agency publishes, then uses that history to answer
-"when is my bus *actually* going to show up?" Set up for Calgary Transit; other
-GTFS feeds can be added in `spork.toml`.
+"when is my bus *actually* going to show up?" Set up for Calgary, Edmonton,
+Toronto, Vancouver, Montréal (STM) and Ottawa; other GTFS feeds can be added in
+`spork.toml`. The last three need [API keys](#api-keys).
 
 Two programs share one SQLite database:
 
@@ -34,8 +35,27 @@ Browsers only share location over HTTPS, so "near me" also needs a TLS proxy,
 for example `tailscale serve 8080`, or the nginx setup in [DEPLOY.md](DEPLOY.md).
 The app has no login; think before exposing it.
 
-**Keep the system's `tzdata` current.** Alberta stopped changing its clocks in
-2026. With older data every bus appears an hour off; a unit test checks for it.
+**Time zone rules are compiled in**, from the `jiff-tzdb` crate; the system's
+`tzdata` isn't used. When a government changes its clocks, run
+`cargo update -p jiff-tzdb` and rebuild, or every bus appears an hour off.
+
+## API keys
+
+Calgary, Edmonton and Toronto need none. The others are free, and are read from
+environment variables (or, with Docker, a `.env` file; copy
+`.env.example`). A feed whose key isn't set
+is left out, and the daemon says so when it starts.
+
+| Feed | Variable | Get a key |
+|---|---|---|
+| Vancouver | `TRANSLINK_API_KEY` | https://developer.translink.ca |
+| Montréal | `STM_API_KEY` | https://portail.developpeurs.stm.info/apihub |
+| Ottawa | `OCTRANSPO_API_KEY` | https://www.octranspo.com/en/plan-your-trip/travel-tools/developers |
+
+The daemon and server both need them: the server shows the same feeds the daemon
+follows. Don't share a key with another program, as quotas are per key.
+
+To follow fewer cities, delete their sections from `spork.toml`.
 
 ## What it shows
 
@@ -59,16 +79,17 @@ The app has no login; think before exposing it.
 * [How arrival ranges work](docs/arrival-ranges.md)
 * [How the web app stays current](docs/live-updates.md)
 * [How the feeds are polled](docs/polling.md)
-* [Quirks of Calgary's feeds](docs/calgary-feeds.md)
+* [Notes on each city's feeds](docs/feeds/README.md)
 
 ## Not done
 
 * `frequencies.txt` (headway-based schedules).
 * Holidays count as ordinary weekdays when picking similar days.
-* Old data is never pruned. Expect very roughly 100 MB per weekday for Calgary.
+* Old data is never pruned. Expect very roughly 100 MB per weekday for
+  Calgary alone, and more for each city added.
 
 ## Credits
 
-Transit data: Open Government Licence – City of Calgary. Map: OpenFreeMap,
-OpenMapTiles, OpenStreetMap. Map renderer: MapLibre GL JS (vendored in
-`crates/server/web/vendor`). Bus models: transit55.ca.
+Transit data: each agency's licence is credited on its map and in `spork.toml`.
+Map: OpenFreeMap, OpenMapTiles, OpenStreetMap. Map renderer: MapLibre GL JS
+(vendored in `crates/server/web/vendor`). Bus models: transit55.ca.

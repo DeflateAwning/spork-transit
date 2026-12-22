@@ -5,13 +5,30 @@
 //   show(data)    -> puts it on the map; `first` is true on the first load
 import * as map from '/map.js';
 import { dayCells, delayChart, hourCells, refreshChart, uptimeStrip, usual } from '/charts.js';
-import { api, badge, calm, clock, dateName, dateTime, delayClass, delayText, duration, enc, feed, h, isTrain, lineName, lines, metres, modelName, percent, plural, range, until } from '/util.js';
+import { api, badge, calm, clock, dateName, dateTime, delayClass, delayText, duration, enc, feed, feeds, h, isTrain, lineName, lines, metres, modelName, percent, plural, range, until } from '/util.js';
 
 const back = () => h('p', { class: 'note' }, h('a', { href: '#/' }, 'All lines'));
 const list = (items, empty) => (items.length ? h('ul', { class: 'rows' }, items.map((i) => h('li', {}, i))) : h('p', { class: 'note' }, empty));
+/** For beside a badge, which already shows the short name. */
+const longName = (l) => (l.long === l.short ? '' : l.long || l.short);
 const delaySpan = (delay) => h('span', { class: delayClass(delay) }, delayText(delay));
 
 // ---------------------------------------------------------------- home
+
+const LAST_FEED = 'feed';
+export function lastFeed() {
+  try { return localStorage.getItem(LAST_FEED); } catch { return null; } // storage may be blocked
+}
+/** Choose the agency. Reloads, because everything on the page belongs to one. */
+export function feedPicker() {
+  if (feeds.length < 2) return null;
+  const change = (e) => {
+    try { localStorage.setItem(LAST_FEED, e.target.value); } catch { /* the address still says which */ }
+    location.href = `/?feed=${enc(e.target.value)}`;
+  };
+  return h('label', { class: 'field' }, 'Transit agency', h('select', { onchange: change },
+    feeds.map((f) => h('option', { value: f.key, selected: f.key === feed.key }, f.name))));
+}
 
 export function home() {
   let filter = '';
@@ -33,7 +50,7 @@ export function home() {
       const active = Object.keys(alerts.active_by_line).length;
       const row = (l) => {
         const n = alerts.active_by_line[l.line];
-        return h('a', { class: 'row', href: `#/line/${enc(l.line)}` }, badge(l.line), h('strong', {}, l.long || lineName(l.line)), n ? h('span', { class: 'tag' }, plural(n, 'alert')) : null);
+        return h('a', { class: 'row', href: `#/line/${enc(l.line)}` }, badge(l.line), h('strong', {}, longName(l)), n ? h('span', { class: 'tag' }, plural(n, 'alert')) : null);
       };
       const groups = (text) => {
         const match = (l) => `${l.short} ${l.long}`.toLowerCase().includes(text);
@@ -41,12 +58,13 @@ export function home() {
         const bus = running.filter((l) => l.kind === 3 && match(l));
         const rest = resting.filter(match);
         return [
-          rail.length && [h('h2', {}, 'Trains'), list(rail.map(row))],
+          rail.length && [h('h2', {}, rail.some((l) => l.kind === 4) ? 'Trains and ferries' : 'Trains'), list(rail.map(row))],
           bus.length && [h('h2', {}, 'Buses running today'), list(bus.map(row))],
           rest.length && h('details', {}, h('summary', { class: 'btn', style: { marginTop: '16px' } }, `${plural(rest.length, 'line')} without service today`), list(rest.map(row))),
         ].flat(2).filter(Boolean);
       };
       return [
+        feedPicker(),
         h('div', { class: 'actions' },
           h('button', { class: 'btn primary', onclick: () => document.getElementById('locate').click() }, 'Near me'),
           h('a', { class: 'btn', href: '#/alerts' }, active ? `Alerts on ${plural(active, 'line')}` : 'Alerts'),
@@ -373,7 +391,7 @@ export function run(id) {
         h('div', { class: 'head' }, badge(r.line, { link: Boolean(r.line) }), h('div', {}, h('h1', {}, calm(r.headsign) || 'Not in service'))),
         h('p', { class: `now-big ${r.cancelled ? 'verylate' : v && !v.stationary && started ? delayClass(v.delay) : ''}` }, headline),
         facts && h('p', { class: 'sub' }, facts[0].toUpperCase() + facts.slice(1)),
-        r.vehicle_id ? h('a', { class: 'unit box', href: `#/vehicle/${enc(r.vehicle_id)}` }, h('strong', {}, `Bus ${r.vehicle_id}`), h('span', { class: 'sub' }, modelName(r.model) ?? 'Model unknown'))
+        r.vehicle_id ? h('a', { class: 'unit box', href: `#/vehicle/${enc(r.vehicle_id)}` }, h('strong', {}, `${isTrain(r.line) ? 'Vehicle' : 'Bus'} ${r.vehicle_id}`), h('span', { class: 'sub' }, modelName(r.model) ?? 'Model unknown'))
           : isTrain(r.line) && h('p', { class: 'note' }, 'The agency doesn’t publish unit numbers or positions for trains.'),
         v && !v.stationary && next && h('p', {}, 'Next stop ', h('a', { href: `#/stop/${enc(next.stop)}` }, next.name), ` around ${clock(next.forecast.likely)}.`),
         v && !r.agency_tracks && !v.stationary && h('p', { class: 'note' }, 'The agency isn’t publishing arrival predictions for this trip.'),
@@ -436,7 +454,7 @@ export function lost() {
       h('div', { class: 'actions' },
         h('button', { class: 'btn primary', onclick: () => document.getElementById('q').focus() }, 'Search for the stop'),
         h('button', { class: 'btn', onclick: () => document.getElementById('locate').click() }, 'Stops near me')),
-      h('p', { class: 'note' }, 'If you know the bus number, search for it to see where it is now. Trains don’t publish unit numbers, so for those give the agency the line, direction, and time.'),
+      h('p', { class: 'note' }, 'If you know the bus number, search for it to see where it is now. Many trains don’t publish unit numbers, so for those give the agency the line, direction, and time.'),
       lostSteps(),
       back(),
     ],
@@ -455,7 +473,7 @@ function departedBox(id) {
       results.replaceChildren(
         h('p', { class: 'sub' }, at ? `Between ${dateTime(d.from, d.now)} and ${clock(d.to)}` : 'In the last 2 hours'),
         list(d.departed.map((x) => h('a', { class: 'row', href: x.vehicle ? `#/vehicle/${enc(x.vehicle)}` : `#/run/${x.run}` }, badge(x.line),
-          h('span', {}, h('strong', {}, x.vehicle ? `Bus ${x.vehicle}` : 'Train, number not published'), h('span', { class: 'sub' }, [calm(x.headsign), x.model?.name].filter(Boolean).join(' · '))),
+          h('span', {}, h('strong', {}, x.vehicle ? `${isTrain(x.line) ? 'Vehicle' : 'Bus'} ${x.vehicle}` : 'Train, number not published'), h('span', { class: 'sub' }, [calm(x.headsign), x.model?.name].filter(Boolean).join(' · '))),
           h('span', { class: 'end' }, h('strong', {}, clock(x.ts)), h('span', { class: 'sub' }, `due ${clock(x.scheduled)}`)))), 'No departures were recorded then. The logger may have been off, or the bus lost its signal.'),
         lostSteps());
     } catch (e) {
@@ -552,7 +570,9 @@ export function alerts() {
 // ---------------------------------------------------------------- feed status
 
 export function freshness(age) {
-  return age == null ? 'critical' : age <= 90 ? 'good' : age <= 180 ? 'warning' : 'critical';
+  // Between our own polls, data ages without the agency being at fault.
+  const slack = Math.max(0, feed.poll - 15);
+  return age == null ? 'critical' : age <= 90 + slack ? 'good' : age <= 180 + slack ? 'warning' : 'critical';
 }
 export function status() {
   return {
@@ -562,7 +582,7 @@ export function status() {
     show() {},
     render(d) {
       const today = new Date((d.now + feed.offset) * 1000).toISOString().slice(0, 10);
-      const stalled = d.sources.length && d.sources.every((s) => d.now - s.current.checked_at > 120);
+      const stalled = d.sources.length && d.sources.every((s) => d.now - s.current.checked_at > 120 + feed.poll);
       const source = (s) => {
         const age = s.current.refreshed_at == null ? null : d.now - s.current.refreshed_at;
         const w = s.windows;
@@ -613,7 +633,7 @@ export function search(text) {
     render(d) {
       if (!d.lines.length && !d.stops.length && !d.vehicles.length) return [h('p', { class: 'note' }, `Nothing matches “${text}”. Try a line number, a street, a bus number, or the stop number on the sign.`)];
       return [
-        d.lines.length ? [h('h2', {}, 'Lines'), list(d.lines.map((l) => h('a', { class: 'row', href: `#/line/${enc(l.line)}` }, badge(l.line), h('strong', {}, l.long || l.short))))] : null,
+        d.lines.length ? [h('h2', {}, 'Lines'), list(d.lines.map((l) => h('a', { class: 'row', href: `#/line/${enc(l.line)}` }, badge(l.line), h('strong', {}, longName(l)))))] : null,
         d.vehicles.length ? [h('h2', {}, 'Buses by unit number'), list(d.vehicles.map((v) => h('a', { class: 'row plain', href: `#/vehicle/${enc(v.vehicle)}` },
           h('span', {}, h('strong', {}, `Bus ${v.vehicle}`), h('span', { class: 'sub' }, modelName(v.model) ?? '')), h('span', { class: 'end sub' }, `Seen ${dateTime(v.last_seen)}`))))] : null,
         d.stops.length ? [h('h2', {}, 'Stops'), list(d.stops.map((s) => h('a', { class: 'row plain', href: `#/stop/${enc(s.stop)}` }, h('strong', {}, s.name), h('span', { class: 'end sub' }, `#${s.code || s.stop}`))))] : null,

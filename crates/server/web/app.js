@@ -2,7 +2,7 @@
 import * as live from '/live.js';
 import * as map from '/map.js';
 import * as views from '/views.js';
-import { api, duration, feed, getJSON, h, lines } from '/util.js';
+import { api, duration, feed, feeds, getJSON, h, lines } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
 const panel = $('view');
@@ -201,13 +201,13 @@ addEventListener('resize', () => snap(sheet.dataset.snap));
 async function start() {
   snap('half');
   try {
-    const feeds = await getJSON('/api/feeds');
-    const wanted = new URLSearchParams(location.search).get('feed');
-    const chosen = feeds.find((f) => f.key === wanted) ?? feeds[0];
-    Object.assign(feed, { key: chosen.key, name: chosen.name, attribution: chosen.attribution, offset: chosen.utc_offset_secs ?? 0, lostUrl: chosen.lost_property_url });
+    feeds.push(...await getJSON('/api/feeds'));
+    const named = (key) => feeds.find((f) => f.key === key);
+    const chosen = named(new URLSearchParams(location.search).get('feed')) ?? named(views.lastFeed()) ?? feeds[0];
+    Object.assign(feed, { key: chosen.key, name: chosen.name, attribution: chosen.attribution, offset: chosen.utc_offset_secs ?? 0, lostUrl: chosen.lost_property_url, center: chosen.center, poll: chosen.poll_secs });
     for (const l of await api('/lines')) lines.set(l.line, l);
   } catch (e) {
-    paint([h('h1', {}, 'Not ready yet'), h('p', {}, e.message), h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Try again')], true);
+    paint([h('h1', {}, 'Not ready yet'), h('p', {}, e.message), views.feedPicker(), h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Try again')], true);
     $('fresh').textContent = 'No live data';
     return;
   }

@@ -13,7 +13,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 fastrand = "2"
 futures-util = { version = "0.3", default-features = false }
-jiff = "1"
+# Zone rules come from the bundled database, never from the operating system.
+jiff = { version = "1", default-features = false, features = ["std", "perf-inline", "tzdb-bundle-always"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

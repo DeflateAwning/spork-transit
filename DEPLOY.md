@@ -3,9 +3,13 @@
 One image holds both programs. Compose runs them as separate services sharing a
 volume, so the web server can be updated without interrupting logging.
 
-You need Docker Engine with Compose v2 on an always-on machine. The first build
+You need Docker Engine with Compose v2 on an always-on machine, with about 3 GB
+of free memory for loading the largest schedules. The first build
 needs a few GB of disk. After that, expect very roughly 100 MB of data per
-weekday; nothing is pruned.
+weekday for each large city; nothing is pruned.
+
+Vancouver, Montréal and Ottawa need [API keys](README.md#api-keys). Copy
+`.env.example` to `.env`, fill them in, and run `docker compose up -d` again. Without them, those cities are left out.
 
 ## Start
 
@@ -99,9 +103,9 @@ database changes.
 Edits to `spork.toml` need no rebuild: `docker compose restart`.
 
 **Rebuild every month or two even without code changes**, using
-`docker compose build --pull --no-cache`. Time zone rules are fixed when the
-image is built, and outdated ones put every bus an hour off. Plain `build`
-reuses the old layer.
+`docker compose build --pull --no-cache`, for security updates; plain `build`
+reuses the old layers. Time zone rules are compiled into the programs, so `git
+pull` first: outdated ones put every bus an hour off.
 
 ## Back up
 

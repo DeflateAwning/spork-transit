@@ -26,7 +26,7 @@ export function create(container, on) {
   map = new maplibregl.Map({
     container,
     style: styleUrl(),
-    center: [-114.066, 51.046],
+    center: feed.center,
     zoom: wide.matches ? 11.3 : 10.6,
     minZoom: 8,
     attributionControl: false,
@@ -142,7 +142,7 @@ export function setVehicles(vehicles, now = Date.now() / 1000) {
   set('vehicles', collection(vehicles.map((v) => {
     const state = v.stationary ? 'unknown' : delayClass(v.delay);
     const nose = v.bearing != null && !v.stationary;
-    const old = !v.estimated && now - v.ts > 180;
+    const old = !v.estimated && now - v.ts > 180 + feed.poll;
     return point(v.lon, v.lat, {
       run: v.run,
       line: v.line ?? '',

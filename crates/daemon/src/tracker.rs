@@ -196,7 +196,11 @@ impl Tracker {
                 .filter(|&t| plausible(t, feed_ts))
                 .unwrap_or(feed_ts);
             let descriptor = vehicle.vehicle.as_ref();
-            let vehicle_id = descriptor.and_then(|v| v.id.as_deref().or(v.label.as_deref()));
+            let by_label = self.config.unit_number_in_label;
+            let vehicle_id = descriptor.and_then(|v| {
+                let (id, label) = (v.id.as_deref(), v.label.as_deref());
+                if by_label { label.or(id) } else { id.or(label) }
+            });
             let trip = vehicle.trip.clone().unwrap_or_default();
             let trip_id = match (&trip.trip_id, vehicle_id) {
                 (Some(id), _) if !id.is_empty() => id.clone(),

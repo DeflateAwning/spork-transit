@@ -33,6 +33,7 @@ pub struct App {
     database: PathBuf,
     idle: Mutex<Vec<Connection>>,
     feeds: BTreeMap<String, Feed>,
+    default_poll_secs: u64,
     patterns: Mutex<HashMap<i64, Arc<Pattern>>>,
 }
 
@@ -97,6 +98,7 @@ impl App {
             database: config.database,
             idle: Mutex::new(vec![conn]),
             feeds,
+            default_poll_secs: config.realtime_poll_secs,
             patterns: Mutex::default(),
         }))
     }
@@ -179,6 +181,8 @@ pub async fn feeds(State(app): State<Arc<App>>) -> ApiResult<Json<serde_json::Va
                 "key": key,
                 "name": feed.config.name,
                 "attribution": feed.config.attribution,
+                "center": feed.config.center,
+                "poll_secs": feed.config.realtime_poll_secs.unwrap_or(app.default_poll_secs),
                 "utc_offset_secs": offset,
                 "lost_property_url": feed.config.lost_property_url,
             }));

@@ -21,7 +21,8 @@ export function svg(tag, props, ...children) {
   return el;
 }
 
-export const feed = { key: null, name: '', attribution: '', offset: 0, lostUrl: null };
+export const feed = { key: null, name: '', attribution: '', offset: 0, lostUrl: null, center: [0, 0], poll: 15 };
+export const feeds = [];
 export const lines = new Map();
 
 export async function getJSON(url, signal) {

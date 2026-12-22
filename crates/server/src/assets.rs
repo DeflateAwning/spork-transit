@@ -14,6 +14,7 @@ const FILES: &[(&str, &str, &[u8])] = assets! {
     "/index.html": "text/html; charset=utf-8",
     "/style.css": "text/css",
     "/app.js": "text/javascript",
+    "/live.js": "text/javascript",
     "/map.js": "text/javascript",
     "/views.js": "text/javascript",
     "/charts.js": "text/javascript",

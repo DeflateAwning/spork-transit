@@ -9,6 +9,7 @@ mod network;
 mod places;
 mod state;
 mod status;
+mod updates;
 mod vehicles;
 
 use std::net::SocketAddr;
@@ -58,7 +59,8 @@ async fn main() -> Result<()> {
         .route("/network", get(network::shapes))
         .route("/stops", get(network::stops))
         .route("/stops/{stop}", get(places::stop))
-        .route("/vehicles", get(live::all))
+        .route("/vehicles", get(updates::vehicles))
+        .route("/events", get(updates::events))
         .route("/runs/{run}", get(live::run))
         .route("/runs/{run}/compare", get(compare::compare))
         .route("/stops/{stop}/departed", get(vehicles::departed))
@@ -72,11 +74,17 @@ async fn main() -> Result<()> {
         .nest("/api/{feed}", feed)
         .fallback(assets::serve)
         .layer(CompressionLayer::new())
-        .with_state(app);
+        .with_state(app.clone());
 
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     info!("listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, router).with_graceful_shutdown(stop_requested()).await?;
+    updates::spawn(&app);
+    let stop = async move {
+        stop_requested().await;
+        // Event streams would otherwise keep us running.
+        app.close_streams();
+    };
+    axum::serve(listener, router).with_graceful_shutdown(stop).await?;
     Ok(())
 }
 

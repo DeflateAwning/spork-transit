@@ -1,4 +1,5 @@
 // Start-up, navigation, live updates, and the panel.
+import * as live from '/live.js';
 import * as map from '/map.js';
 import * as views from '/views.js';
 import { api, duration, feed, getJSON, h, lines } from '/util.js';
@@ -31,8 +32,7 @@ function parse(hash) {
 async function open(view) {
   current?.view.leave?.();
   current?.abort.abort();
-  clearTimeout(current?.timer);
-  const mine = (current = { view, abort: new AbortController(), first: true });
+  const mine = (current = { view, abort: new AbortController(), first: true, loadedAt: 0 });
   const waiting = setTimeout(() => panel.replaceChildren(h('div', { class: 'skeleton' }, 'Loading…')), 250);
   await refresh(mine);
   clearTimeout(waiting);
@@ -40,9 +40,9 @@ async function open(view) {
 }
 
 async function refresh(mine) {
-  clearTimeout(mine.timer);
   const { view } = mine;
   if (!document.hidden && !touching && (mine.first || !view.busy?.())) {
+    mine.loadedAt = Date.now();
     try {
       const data = await view.load(mine.abort.signal);
       if (current !== mine) return;
@@ -55,7 +55,6 @@ async function refresh(mine) {
       if (!e.status && !(e instanceof Error && e.message.startsWith("Can't"))) console.error(e);
     }
   }
-  if (view.every && current === mine) mine.timer = setTimeout(() => refresh(mine), view.every * 1000);
 }
 
 /** Replace the panel's content, keeping scroll position and opened sections. */
@@ -84,22 +83,25 @@ function navigate() {
 // ---------------------------------------------------------------- live vehicles
 
 let refreshedAt = null;
-let vehiclesTimer;
-async function pollVehicles() {
-  clearTimeout(vehiclesTimer);
-  if (!document.hidden) {
-    try {
-      const { vehicles } = await api('/vehicles');
-      const real = vehicles.filter((v) => !v.estimated);
-      refreshedAt = real.length ? Math.max(...real.map((v) => v.ts)) : refreshedAt;
-      if (!current?.view.busy?.()) map.setVehicles(vehicles);
-      offline = false;
-    } catch { offline = true; }
-    tick();
-  }
-  vehiclesTimer = setTimeout(pollVehicles, 10_000);
-}
 let offline = false;
+
+function drawVehicles() {
+  if (!current?.view.busy?.()) map.setVehicles(live.current());
+}
+
+/** The map and the open panel update together, to wake a phone's radio once. */
+const onLive = {
+  changed() {
+    offline = false;
+    const real = live.current().filter((v) => !v.estimated);
+    if (real.length) refreshedAt = Math.max(...real.map((v) => v.ts));
+    drawVehicles();
+    tick();
+    if (current && Date.now() - current.loadedAt >= current.view.every * 900) refresh(current);
+  },
+  same() { offline = false; tick(); },
+  failed() { offline = true; tick(); },
+};
 
 /** Count up the "seconds ago" figures between updates. */
 function tick() {
@@ -222,14 +224,12 @@ async function start() {
     $('map').append(h('p', { class: 'error', style: { padding: '120px 24px' } }, 'The map can’t be shown because this browser has WebGL turned off.'));
   }
   addEventListener('hashchange', navigate);
-  document.addEventListener('live', pollVehicles);
+  document.addEventListener('live', drawVehicles);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
-    pollVehicles();
-    if (current) refresh(current);
+    if (!document.hidden && current) refresh(current);
   });
   navigate();
-  pollVehicles();
+  live.start(onLive);
   setInterval(tick, 1000);
 }
 start();

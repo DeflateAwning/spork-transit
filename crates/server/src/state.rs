@@ -18,11 +18,13 @@ use spork_core::schedule::{Pattern, version_or_latest};
 use spork_core::{db, time::local_date};
 
 use crate::arrivals::HistoryCache;
+use crate::updates::Updates;
 
 pub struct Feed {
     pub id: i64,
     pub config: FeedConfig,
     pub history: HistoryCache,
+    pub updates: Updates,
     /// Responses that only change with the schedule version or the date.
     pub prepared: Mutex<HashMap<&'static str, (i64, Date, Bytes)>>,
 }
@@ -86,6 +88,7 @@ impl App {
                 id: db::feed_id(&conn, &key, &feed.name)?,
                 config: feed,
                 history: HistoryCache::default(),
+                updates: Updates::default(),
                 prepared: Mutex::default(),
             };
             feeds.insert(key, feed);
@@ -124,8 +127,20 @@ impl App {
         self.with_conn(move |app, conn| f(&app.context(conn, &key)?)).await.map(Json)
     }
 
+    pub fn find(&self, key: &str) -> ApiResult<&Feed> {
+        self.feeds.get(key).ok_or(ApiError::NotFound)
+    }
+
+    pub fn feed_keys(&self) -> Vec<String> {
+        self.feeds.keys().cloned().collect()
+    }
+
+    pub fn close_streams(&self) {
+        self.feeds.values().for_each(|feed| feed.updates.close());
+    }
+
     pub fn context<'a>(&'a self, conn: &'a Connection, key: &str) -> ApiResult<Ctx<'a>> {
-        let feed = self.feeds.get(key).ok_or(ApiError::NotFound)?;
+        let feed = self.find(key)?;
         let tz = db::feed_timezone(conn, feed.id)?.ok_or(ApiError::NotReady)?;
         let now = Timestamp::now().as_second();
         let today = local_date(now, &tz)?;

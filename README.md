@@ -57,6 +57,7 @@ The app has no login; think before exposing it.
 
 * [Deploying with Docker](DEPLOY.md)
 * [How arrival ranges work](docs/arrival-ranges.md)
+* [How the web app stays current](docs/live-updates.md)
 * [How the feeds are polled](docs/polling.md)
 * [Quirks of Calgary's feeds](docs/calgary-feeds.md)
 

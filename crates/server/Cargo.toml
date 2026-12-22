@@ -10,6 +10,7 @@ ammonia = "4"
 anyhow.workspace = true
 axum = "0.8"
 clap.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

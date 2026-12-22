@@ -88,6 +88,7 @@ git pull
 docker compose build --pull
 docker compose --profile https pull --ignore-buildable   # nginx and certbot, if used
 docker compose up -d                                     # with --profile https, if used
+docker compose --profile https restart nginx             # if used; loads changes to its config
 ```
 
 Database changes are applied at startup. They can't be undone, so back up first.

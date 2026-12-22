@@ -1,5 +1,6 @@
 // What the panel shows for each address. A view has:
-//   load(signal)  -> data, called at first and then every `every` seconds
+//   load(signal)  -> data, called at first, then when new vehicle data arrives,
+//                   but no sooner than `every` seconds after the last time
 //   render(data)  -> DOM nodes
 //   show(data)    -> puts it on the map; `first` is true on the first load
 import * as map from '/map.js';

@@ -23,7 +23,8 @@ if [ -n "$active" ]; then
     write https https.conf
 fi
 
-nginx -g 'daemon off;' &
+# Event streams never finish by themselves; don't let them hold up a stop.
+nginx -g 'daemon off; worker_shutdown_timeout 5s;' &
 nginx=$!
 trap 'kill -QUIT $nginx; wait $nginx || true; exit 0' TERM INT QUIT
 

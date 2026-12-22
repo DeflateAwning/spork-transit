@@ -1907,6 +1907,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "futures-util",
  "jiff",
  "rusqlite",
  "serde",

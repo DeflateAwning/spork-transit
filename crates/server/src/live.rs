@@ -93,20 +93,20 @@ impl Run {
 
 #[derive(Debug, Serialize)]
 pub struct Vehicle {
-    run: i64,
+    pub run: i64,
     pub line: Option<String>,
-    headsign: Option<String>,
-    vehicle: Option<String>,
+    pub headsign: Option<String>,
+    pub vehicle: Option<String>,
     pub lat: f64,
     pub lon: f64,
-    bearing: Option<f64>,
-    delay: Option<i32>,
-    ts: i64,
+    pub bearing: Option<f64>,
+    pub delay: Option<i32>,
+    pub ts: i64,
     /// No GPS: placed where its schedule and reported delay say it should be.
-    estimated: bool,
+    pub estimated: bool,
     /// Too long in one place to be in service.
-    stationary: bool,
-    off_route: bool,
+    pub stationary: bool,
+    pub off_route: bool,
 }
 
 /// Vehicles on the road, optionally for a single line.
@@ -164,10 +164,6 @@ fn place(ctx: &Ctx, run: Run) -> ApiResult<Option<Vehicle>> {
     let along = pattern.along_at(elapsed as f64);
     let bearing = pattern.shape.bearing_at(along);
     Ok(pattern.shape.point_at(along).map(|p| vehicle(p.lat, p.lon, bearing, run.last_seen, true)))
-}
-
-pub async fn all(State(app): State<Arc<App>>, Path(feed): Path<String>) -> ApiResult<Json<Value>> {
-    app.feed(feed, |ctx| Ok(json!({ "now": ctx.now, "vehicles": current(ctx, None)? }))).await
 }
 
 #[derive(Deserialize)]

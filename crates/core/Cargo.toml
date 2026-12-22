@@ -1,0 +1,16 @@
+[package]
+name = "spork-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+csv = "1"
+jiff.workspace = true
+prost = "0.14"
+rusqlite.workspace = true
+serde.workspace = true
+sha2 = "0.11"
+toml = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }

@@ -1,0 +1,16 @@
+[package]
+name = "spork-daemon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+spork-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+reqwest = "0.13"
+rusqlite.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

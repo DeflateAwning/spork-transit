@@ -1,0 +1,24 @@
+# Paths are relative to the directory the programs are started from.
+database = "data/spork.db"
+archive_dir = "data/gtfs"
+
+# Calgary republishes every 30 s or so. Unchanged files cost only a 304.
+realtime_poll_secs = 15
+static_poll_secs = 21600
+
+[feeds.calgary_transit]
+name = "Calgary Transit"
+attribution = "Contains information licensed under the Open Government Licence – City of Calgary"
+static_feed = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+# Static route ids look like "3-20803"; realtime uses just "3".
+route_id_suffix_separator = "-"
+
+[feeds.calgary_transit.realtime_feeds]
+vehicle_positions = "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream"
+trip_update = "https://data.calgary.ca/download/gs4m-mdc2/application%2Foctet-stream"
+alerts = "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+
+# The feed has no colours; these are the lines riders know by colour.
+[feeds.calgary_transit.line_colors]
+201 = "#d4202c"
+202 = "#1f66b5"

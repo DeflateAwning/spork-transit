@@ -31,8 +31,8 @@ first few weeks.
 
 **On a phone:** `--listen 0.0.0.0:8080` makes the app reachable on your network.
 Browsers only share location over HTTPS, so "near me" also needs a TLS proxy,
-for example `tailscale serve 8080` or `caddy reverse-proxy --from
-transit.example.com --to :8080`. The app has no login; think before exposing it.
+for example `tailscale serve 8080`, or the nginx setup in [DEPLOY.md](DEPLOY.md).
+The app has no login; think before exposing it.
 
 **Keep the system's `tzdata` current.** Alberta stopped changing its clocks in
 2026. With older data every bus appears an hour off; a unit test checks for it.

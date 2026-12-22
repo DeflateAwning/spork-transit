@@ -27,16 +27,46 @@ it can use it.
 **Only you, with Tailscale** (recommended): on the host, run
 `tailscale serve --bg 8080`. It prints the HTTPS address.
 
-**Public, with your own domain:** point the domain's DNS at the host, open ports
-80 and 443, then:
+**Public, at https://sporktransit.mooo.com:** nginx serves the app and certbot
+gets a free Let's Encrypt certificate and keeps it renewed.
 
-```sh
-echo 'SPORK_DOMAIN=transit.example.com' >> .env
-docker compose --profile https up -d
-```
+1. At https://freedns.afraid.org, create the subdomain `sporktransit` under
+   `mooo.com`: an `A` record with the host's public IPv4 address. Add an `AAAA`
+   record only if IPv6 really reaches the host. If your address changes, set up
+   FreeDNS's dynamic update too.
+2. Allow ports 80 and 443 in from the internet: the router's port forwarding and
+   any cloud firewall. Port 80 must stay open for renewals.
+3. Do a trial run, which doesn't count towards Let's Encrypt's limits:
 
-Caddy obtains and renews the certificate. Include `--profile https` in later
-`up` and `down` commands too.
+   ```sh
+   docker compose --profile https up -d nginx
+   docker compose --profile https run --rm --entrypoint certbot certbot certonly \
+     --dry-run --non-interactive --agree-tos --register-unsafely-without-email \
+     --webroot --webroot-path /var/www/acme --domain sporktransit.mooo.com
+   ```
+
+4. If it reports success, start everything:
+
+   ```sh
+   docker compose --profile https up -d
+   docker compose logs -f certbot
+   ```
+
+HTTPS starts working within about 30 seconds of the certificate being issued.
+Until then port 443 refuses connections.
+
+Include `--profile https` in later `up` and `down` commands too, or put
+`COMPOSE_PROFILES=https` in `.env` once. For another domain, set `SPORK_DOMAIN`
+in `.env`.
+
+If certbot fails, it tries again every hour:
+
+* **"too many certificates already issued"**: everyone using a `mooo.com` name
+  shares one weekly Let's Encrypt limit. Nothing is wrong; leave it running and
+  it should get through. Renewals are much less affected.
+* **Timeout or connection refused**: port 80 isn't reachable from the internet,
+  or DNS points elsewhere.
+* **NXDOMAIN**: the FreeDNS record doesn't exist or hasn't spread yet.
 
 ## Bring existing data
 
@@ -56,7 +86,8 @@ docker compose up -d
 ```sh
 git pull
 docker compose build --pull
-docker compose up -d
+docker compose --profile https pull --ignore-buildable   # nginx and certbot, if used
+docker compose up -d                                     # with --profile https, if used
 ```
 
 Database changes are applied at startup. They can't be undone, so back up first.

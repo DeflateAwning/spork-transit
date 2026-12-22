@@ -39,16 +39,39 @@ services:
       timeout: 10s
       start_period: 15s
 
-  # Optional: docker compose --profile https up -d
-  https:
-    image: caddy:2-alpine
+  # Optional HTTPS: docker compose --profile https up -d
+  nginx:
+    image: nginx:stable-alpine
     profiles: [https]
     restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${SPORK_DOMAIN:-localhost}", "--to", "server:8080"]
+    entrypoint: ["/deploy/start.sh"]
+    environment:
+      SPORK_DOMAIN: ${SPORK_DOMAIN:-sporktransit.mooo.com}
     ports: ["80:80", "443:443"]
-    volumes: ["caddy:/data"]
+    volumes:
+      - ./deploy/nginx:/deploy:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
     depends_on: [server]
+    logging:
+      driver: local
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles: [https]
+    restart: unless-stopped
+    entrypoint: ["/deploy/run.sh"]
+    environment:
+      SPORK_DOMAIN: ${SPORK_DOMAIN:-sporktransit.mooo.com}
+    volumes:
+      - ./deploy/certbot:/deploy:ro
+      - letsencrypt:/etc/letsencrypt
+      - acme:/var/www/acme
+    depends_on: [nginx]
+    logging:
+      driver: local
 
 volumes:
   data:
-  caddy:
+  letsencrypt:
+  acme:

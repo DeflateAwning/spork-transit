@@ -53,36 +53,12 @@ The app has no login; think before exposing it.
 * Feed health: last refresh, refresh rate, and uptime from the past hour to all
   time. Time when the daemon was off is shown as unmonitored, not as downtime.
 
-## How arrival ranges work
+## More
 
-`crates/core/src/predict.rs`. Every past trip on the same line and direction is
-one example of how delay changes along the route. Examples are weighted by time
-of day, kind of day, age, and how similar their delay was at the vehicle's
-current stop; the range is the weighted 10th to 90th percentile. A prior centred
-on the agency's own estimate keeps ranges honest while there is little history.
-Unit tests check 80% coverage on simulated trips; it has not yet been measured
-against real arrivals.
-
-## How the feeds are polled
-
-`crates/daemon/src/cadence.rs`. Nobody documents when the realtime files are
-refreshed, so the daemon works it out for each one: adaptive polling with a
-phase-locked loop. It polls about 10 times a minute for the first few minutes to
-find the period and offset, then sleeps until just before each refresh is due
-and looks every 3 seconds until it comes. Random probes and a one-minute burst
-every half hour catch changes. Without a rhythm it polls every
-`realtime_poll_secs`. A file that was caught half-written is fetched again.
-
-Outside the bursts it averages at most 6 requests a minute per file.
-
-## Quirks of Calgary's feeds
-
-* Nearly all vehicle timestamps are garbage, so the feed's timestamp is used.
-* Trip updates are often published half-written. Intact entries are kept.
-* Some predictions carry the wrong date and are moved to the nearest day.
-* Realtime route ids lack the schedule-period suffix (`3`, not `3-20803`).
-* Buses stay listed after parking; after 15 minutes still they show as parked.
-* Trains have no positions or unit numbers.
+* [Deploying with Docker](DEPLOY.md)
+* [How arrival ranges work](docs/arrival-ranges.md)
+* [How the feeds are polled](docs/polling.md)
+* [Quirks of Calgary's feeds](docs/calgary-feeds.md)
 
 ## Not done
 

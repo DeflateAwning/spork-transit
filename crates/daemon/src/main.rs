@@ -13,6 +13,7 @@ use clap::Parser;
 use spork_core::config::{Config, FeedConfig};
 use spork_core::db;
 use spork_core::realtime::decode_feed;
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::block_in_place;
 use tokio::time::MissedTickBehavior;
 use tracing::{error, info, warn};
@@ -25,6 +26,9 @@ use tracker::Tracker;
 struct Args {
     #[arg(long, default_value = "spork.toml")]
     config: PathBuf,
+    /// Exit with an error unless a running daemon has polled recently.
+    #[arg(long)]
+    check: bool,
 }
 
 #[tokio::main]
@@ -34,7 +38,11 @@ async fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let config = Config::load(&Args::parse().config)?;
+    let args = Args::parse();
+    let config = Config::load(&args.config)?;
+    if args.check {
+        return fetch::check(&config, jiff::Timestamp::now().as_second());
+    }
     let client = reqwest::Client::builder()
         .user_agent(&config.user_agent)
         .connect_timeout(Duration::from_secs(10))
@@ -59,10 +67,19 @@ async fn main() -> Result<()> {
     }
     tokio::select! {
         Some(ended) = tasks.join_next() => ended?,
-        _ = tokio::signal::ctrl_c() => {
+        _ = stop_requested() => {
             info!("stopping");
             Ok(())
         }
+    }
+}
+
+/// Ctrl+C in a terminal, or SIGTERM from Docker or systemd.
+async fn stop_requested() {
+    let mut term = signal(SignalKind::terminate()).expect("can install a signal handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
     }
 }
 

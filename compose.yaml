@@ -1,0 +1,54 @@
+# See DEPLOY.md.
+name: spork-transit
+
+x-app: &app
+  build: .
+  image: spork-transit
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    # Must be a disk local to this machine, not a network share.
+    - data:/app/data
+    - ./spork.toml:/app/spork.toml:ro
+  logging:
+    driver: local
+
+services:
+  daemon:
+    <<: *app
+    command: ["spork-daemon"]
+    healthcheck:
+      test: ["CMD", "spork-daemon", "--check"]
+      interval: 60s
+      timeout: 10s
+      start_period: 2m
+
+  server:
+    <<: *app
+    command: ["spork-server", "--listen", "0.0.0.0:8080"]
+    ports:
+      # This machine only. Docker's published ports can bypass firewalls such as
+      # ufw, so put a proxy in front rather than removing the address.
+      - "127.0.0.1:${SPORK_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "spork-server", "--check", "--listen", "0.0.0.0:8080"]
+      interval: 60s
+      timeout: 10s
+      start_period: 15s
+
+  # Optional: docker compose --profile https up -d
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${SPORK_DOMAIN:-localhost}", "--to", "server:8080"]
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [server]
+
+volumes:
+  data:
+  caddy:

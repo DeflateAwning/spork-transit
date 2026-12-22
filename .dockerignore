@@ -1,0 +1,6 @@
+# Only what the build needs; data/ can be many gigabytes.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!spork.toml

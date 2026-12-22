@@ -22,6 +22,8 @@ cargo build --release
 ./target/release/spork-server                          # http://127.0.0.1:8080
 ```
 
+To run it permanently with Docker, see [DEPLOY.md](DEPLOY.md).
+
 Run both from this directory, or pass `--config path/to/spork.toml` (paths in
 the config are relative to the working directory). History only accumulates
 while the daemon runs, so the comparisons and arrival ranges improve over the

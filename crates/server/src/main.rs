@@ -13,12 +13,15 @@ mod vehicles;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use axum::Router;
 use axum::routing::get;
 use clap::Parser;
 use spork_core::config::Config;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::signal::unix::{SignalKind, signal};
 use tower_http::compression::CompressionLayer;
 use tracing::info;
 
@@ -30,6 +33,9 @@ struct Args {
     /// Use 0.0.0.0:8080 to allow other devices on the network.
     #[arg(long, default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
+    /// Exit with an error unless a server on the --listen port is answering.
+    #[arg(long)]
+    check: bool,
 }
 
 #[tokio::main]
@@ -40,6 +46,9 @@ async fn main() -> Result<()> {
         )
         .init();
     let args = Args::parse();
+    if args.check {
+        return tokio::time::timeout(Duration::from_secs(5), check(args.listen.port())).await?;
+    }
     let app = state::App::new(Config::load(&args.config)?)?;
 
     let feed = Router::new()
@@ -67,10 +76,26 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     info!("listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(listener, router).with_graceful_shutdown(stop_requested()).await?;
+    Ok(())
+}
+
+/// Ctrl+C in a terminal, or SIGTERM from Docker or systemd.
+async fn stop_requested() {
+    let mut term = signal(SignalKind::terminate()).expect("can install a signal handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+}
+
+/// For container health checks, so that the image doesn't need curl.
+async fn check(port: u16) -> Result<()> {
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+    stream.write_all(b"GET /api/feeds HTTP/1.0\r\n\r\n").await?;
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await?;
+    let status = reply.lines().next().unwrap_or("nothing");
+    ensure!(status.contains(" 200 "), "server answered {status}");
     Ok(())
 }

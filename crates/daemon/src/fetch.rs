@@ -1,10 +1,10 @@
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_NONE_MATCH};
-use rusqlite::{Connection, OptionalExtension, params};
-use spork_core::config::FeedConfig;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use spork_core::config::{Config, FeedConfig};
 
 /// One URL, remembering its ETag so unchanged files aren't downloaded again.
 pub struct Source {
@@ -144,6 +144,24 @@ pub fn record_poll(conn: &Connection, feed_id: i64, source: &str, now: i64, outc
         monitored,
         up
     ])?;
+    Ok(())
+}
+
+/// For container health checks. Judges only whether we are polling: an agency
+/// outage is not fixed by restarting the daemon.
+pub fn check(config: &Config, now: i64) -> Result<()> {
+    let conn = Connection::open_with_flags(&config.database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.busy_timeout(Duration::from_secs(3))?;
+    for key in config.feeds.keys() {
+        let polled: Option<i64> = conn.query_row(
+            "SELECT max(checked_at) FROM fetch_status s JOIN feeds f ON f.id = s.feed_id
+             WHERE f.key = ?1 AND s.source != 'static'",
+            [key],
+            |r| r.get(0),
+        )?;
+        let age = now - polled.with_context(|| format!("{key} has never been polled"))?;
+        ensure!(age <= 180 + config.realtime_poll_secs as i64, "{key} was last polled {age} s ago");
+    }
     Ok(())
 }
 

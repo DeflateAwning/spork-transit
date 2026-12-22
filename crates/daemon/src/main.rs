@@ -17,7 +17,7 @@ use tokio::task::block_in_place;
 use tokio::time::MissedTickBehavior;
 use tracing::{error, info, warn};
 
-use fetch::{Fetched, Source};
+use fetch::{Fetched, Outcome, Source};
 use tracker::Tracker;
 
 #[derive(Parser)]
@@ -126,19 +126,23 @@ fn handle(
     let feed_id = tracker.feed_id;
     let bytes = match result {
         Ok(Fetched::New { bytes, .. }) => bytes,
-        Ok(Fetched::Unchanged) => return fetch::record(conn, feed_id, name, now, Ok(None)),
-        Err(e) => {
-            fetch::record(conn, feed_id, name, now, Err(&e))?;
-            return Err(e);
+        Ok(Fetched::Unchanged) => {
+            return fetch::record_poll(conn, feed_id, name, now, Outcome::Unchanged);
+        }
+        Err(error) => {
+            let outcome = Outcome::Error { error: &error, incomplete: false };
+            fetch::record_poll(conn, feed_id, name, now, outcome)?;
+            return Err(error);
         }
     };
     let feed = decode_feed(&bytes);
-    if !feed.complete {
+    let incomplete = !feed.complete;
+    if incomplete {
         warn!(source = name, bytes = bytes.len(), kept = feed.entities.len(), "feed file was cut short");
-        fetch::record_incomplete(conn, feed_id, name)?;
-    }
-    if feed.entities.is_empty() && !feed.complete {
-        return fetch::record(conn, feed_id, name, now, Err(&anyhow::anyhow!("unreadable feed")));
+        if feed.entities.is_empty() {
+            let error = &anyhow::anyhow!("the feed file was unreadable");
+            return fetch::record_poll(conn, feed_id, name, now, Outcome::Error { error, incomplete });
+        }
     }
     let feed_ts = feed.timestamp.filter(|&t| fetch::plausible(t, now)).unwrap_or(now);
     let tx = conn.transaction()?;
@@ -147,7 +151,7 @@ fn handle(
         Kind::Trips => tracker.trip_updates(&tx, &feed, feed_ts)?,
         Kind::Alerts => alerts::store(&tx, feed_id, config, &feed, feed_ts)?,
     }
-    fetch::record(&tx, feed_id, name, now, Ok(Some(feed_ts)))?;
+    fetch::record_poll(&tx, feed_id, name, now, Outcome::New { feed_ts: Some(feed_ts), incomplete })?;
     tx.commit()?;
     Ok(())
 }

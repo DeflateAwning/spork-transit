@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_NONE_MATCH};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use spork_core::config::FeedConfig;
 
 /// One URL, remembering its ETag so unchanged files aren't downloaded again.
@@ -53,17 +53,35 @@ pub fn plausible(ts: i64, now: i64) -> bool {
     (now - 6 * 3600..=now + 120).contains(&ts)
 }
 
-/// Note the outcome of a poll. `Ok(None)` means the file hadn't changed.
-pub fn record(
+/// Data older than this counts as an outage. Calgary normally refreshes every
+/// 30 seconds.
+pub const FRESH_SECS: i64 = 180;
+/// If polls are further apart than this, the daemon wasn't watching in between.
+const MAX_POLL_GAP_SECS: i64 = 120;
+
+pub enum Outcome<'a> {
+    New { feed_ts: Option<i64>, incomplete: bool },
+    Unchanged,
+    Error { error: &'a anyhow::Error, incomplete: bool },
+}
+
+struct Status {
+    checked_at: i64,
+    feed_ts: Option<i64>,
+}
+
+/// Update the current state of a source.
+pub fn record_status(
     conn: &Connection,
     feed_id: i64,
     source: &str,
     now: i64,
-    outcome: Result<Option<i64>, &anyhow::Error>,
+    outcome: &Outcome,
 ) -> Result<()> {
     let (ok_at, feed_ts, error) = match outcome {
-        Ok(ts) => (Some(now), ts, None),
-        Err(e) => (None, None, Some(format!("{e:#}"))),
+        Outcome::New { feed_ts, .. } => (Some(now), *feed_ts, None),
+        Outcome::Unchanged => (Some(now), None, None),
+        Outcome::Error { error, .. } => (None, None, Some(format!("{error:#}"))),
     };
     conn.prepare_cached(
         "INSERT INTO fetch_status (feed_id, source, checked_at, ok_at, feed_ts, error)
@@ -71,17 +89,92 @@ pub fn record(
          ON CONFLICT (feed_id, source) DO UPDATE SET
             checked_at = excluded.checked_at,
             ok_at = coalesce(excluded.ok_at, ok_at),
-            feed_ts = coalesce(excluded.feed_ts, feed_ts),
+            feed_ts = max(coalesce(excluded.feed_ts, feed_ts), coalesce(feed_ts, 0)),
             error = excluded.error",
     )?
     .execute(params![feed_id, source, now, ok_at, feed_ts, error])?;
     Ok(())
 }
 
-pub fn record_incomplete(conn: &Connection, feed_id: i64, source: &str) -> Result<()> {
-    conn.execute(
-        "UPDATE fetch_status SET incomplete = incomplete + 1 WHERE feed_id = ?1 AND source = ?2",
-        params![feed_id, source],
-    )?;
+/// Log a poll of a realtime source for the refresh-rate and uptime statistics.
+pub fn record_poll(conn: &Connection, feed_id: i64, source: &str, now: i64, outcome: Outcome) -> Result<()> {
+    let before = conn
+        .prepare_cached("SELECT checked_at, feed_ts FROM fetch_status WHERE feed_id = ?1 AND source = ?2")?
+        .query_row(params![feed_id, source], |r| Ok(Status { checked_at: r.get(0)?, feed_ts: r.get(1)? }))
+        .optional()?;
+    record_status(conn, feed_id, source, now, &outcome)?;
+
+    let (kind, incomplete, new_ts) = match outcome {
+        Outcome::New { feed_ts, incomplete } => ("new", incomplete, feed_ts),
+        Outcome::Unchanged => ("unchanged", false, None),
+        Outcome::Error { incomplete, .. } => ("error", incomplete, None),
+    };
+    let gap = before.as_ref().map(|b| now - b.checked_at).filter(|g| (0..=MAX_POLL_GAP_SECS).contains(g));
+    let old_ts = before.as_ref().and_then(|b| b.feed_ts);
+    // An interval that spans time we weren't watching says nothing about the agency.
+    let refresh = match (gap, old_ts, new_ts) {
+        (Some(_), Some(old), Some(new)) if new > old => Some(new - old),
+        _ => None,
+    };
+    let monitored = gap.unwrap_or(0);
+    let current = new_ts.max(old_ts);
+    let up = if current.is_some_and(|ts| now - ts <= FRESH_SECS) { monitored } else { 0 };
+    conn.prepare_cached("INSERT OR REPLACE INTO polls VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+        .execute(params![feed_id, source, now, kind, incomplete, refresh, monitored, up])?;
+    conn.prepare_cached(
+        "INSERT INTO health_hourly VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?7, ?8, ?9)
+         ON CONFLICT (feed_id, source, hour) DO UPDATE SET
+            polls = polls + 1,
+            errors = errors + excluded.errors,
+            incomplete = incomplete + excluded.incomplete,
+            refreshes = refreshes + excluded.refreshes,
+            refresh_secs = refresh_secs + excluded.refresh_secs,
+            max_refresh_secs = max(max_refresh_secs, excluded.max_refresh_secs),
+            monitored_secs = monitored_secs + excluded.monitored_secs,
+            up_secs = up_secs + excluded.up_secs",
+    )?
+    .execute(params![
+        feed_id,
+        source,
+        now - now.rem_euclid(3600),
+        kind == "error",
+        incomplete,
+        refresh.is_some(),
+        refresh.unwrap_or(0),
+        monitored,
+        up
+    ])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spork_core::db;
+
+    #[test]
+    fn health_separates_agency_outages_from_our_own() {
+        let conn = db::open_in_memory().unwrap();
+        let id = db::feed_id(&conn, "t", "T").unwrap();
+        let new = |ts| Outcome::New { feed_ts: Some(ts), incomplete: false };
+        let t = 7200;
+        record_poll(&conn, id, "v", t, new(t - 5)).unwrap();
+        record_poll(&conn, id, "v", t + 30, new(t + 25)).unwrap();
+        record_poll(&conn, id, "v", t + 60, Outcome::Unchanged).unwrap();
+        // We stop polling for half an hour, then find a fresh feed: no outage.
+        record_poll(&conn, id, "v", t + 1860, new(t + 1855)).unwrap();
+        // The agency stalls.
+        for s in (1960..=2260).step_by(100) {
+            record_poll(&conn, id, "v", t + s, Outcome::Unchanged).unwrap();
+        }
+        let row: [i64; 5] = conn
+            .query_row(
+                "SELECT polls, refreshes, refresh_secs, monitored_secs, up_secs FROM health_hourly",
+                [],
+                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]),
+            )
+            .unwrap();
+        // Up: 60 s at first, then 100 s before the data passes 180 s of age.
+        assert_eq!(row, [8, 1, 30, 460, 160]);
+    }
 }

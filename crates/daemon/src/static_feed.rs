@@ -8,7 +8,7 @@ use spork_core::static_gtfs::{self, Ingest, sha256_hex};
 use tokio::task::block_in_place;
 use tracing::{error, info};
 
-use crate::fetch::{self, Fetched, Source};
+use crate::fetch::{self, Fetched, Outcome, Source};
 
 const NAME: &str = "static";
 const RETRY: Duration = Duration::from_secs(300);
@@ -45,7 +45,9 @@ pub async fn run(
                 RETRY
             }
         };
-        fetch::record(&conn, feed_id, NAME, now, result.as_ref().map(|_| None))?;
+        if let Err(error) = &result {
+            fetch::record_status(&conn, feed_id, NAME, now, &Outcome::Error { error, incomplete: false })?;
+        }
         tokio::time::sleep(wait).await;
     }
 }
@@ -65,7 +67,7 @@ fn store(
                          ORDER BY last_seen_at DESC, id DESC LIMIT 1)",
             params![feed_id, now],
         )?;
-        return Ok(());
+        return fetch::record_status(conn, feed_id, NAME, now, &Outcome::Unchanged);
     };
     info!(bytes = bytes.len(), "schedule downloaded");
     match static_gtfs::ingest(conn, feed_id, feed, &bytes, now)? {
@@ -79,7 +81,7 @@ fn store(
         std::fs::write(&partial, &bytes)?;
         std::fs::rename(&partial, &path)?;
     }
-    fetch::record(conn, feed_id, NAME, now, Ok(None))?;
+    fetch::record_status(conn, feed_id, NAME, now, &Outcome::New { feed_ts: None, incomplete: false })?;
     conn.execute(
         "UPDATE fetch_status SET etag = ?3 WHERE feed_id = ?1 AND source = ?2",
         params![feed_id, NAME, etag],

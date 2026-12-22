@@ -1,0 +1,9 @@
+{
+  "name": "Spork Transit",
+  "short_name": "Spork",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1b1c1a",
+  "theme_color": "#1b1c1a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

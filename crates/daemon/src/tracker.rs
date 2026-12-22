@@ -21,6 +21,8 @@ const MAX_OFF_ROUTE_M: f64 = 100.0;
 /// Arrival times are interpolated between reports at most this far apart.
 const MAX_GAP_SECS: i64 = 300;
 const MAX_SPEED_MPS: f64 = 35.0;
+/// Smaller displacements are GPS noise.
+const MOVED_M: f64 = 40.0;
 /// A parked vehicle is logged this often instead of every poll.
 const PARKED_LOG_SECS: i64 = 120;
 /// Agency predictions are logged when some stop moves by at least this much.
@@ -49,6 +51,8 @@ struct Run {
     expires: i64,
     fix: Option<Fix>,
     logged_at: i64,
+    /// Where and when the vehicle last clearly moved.
+    settled: Option<(Point, i64)>,
     delay: Option<i32>,
     agency_logged: AgencyDelays,
     agency: AgencyDelays,
@@ -130,9 +134,9 @@ impl Tracker {
         ])?;
         // Read back rather than trust `sched`: the run may predate a restart and
         // belong to an earlier schedule version.
-        let (id, pattern_id, start_secs, fix, delay) = conn
+        let (id, pattern_id, start_secs, fix, delay, moved_at) = conn
             .prepare_cached(
-                "SELECT id, pattern_id, start_secs, pos_ts, lat, lon, along_m, delay FROM runs
+                "SELECT id, pattern_id, start_secs, pos_ts, lat, lon, along_m, delay, moved_at FROM runs
                  WHERE feed_id = ?1 AND service_date = ?2 AND trip_id = ?3",
             )?
             .query_row(params![self.feed_id, date.to_string(), trip_id], |r| {
@@ -142,7 +146,8 @@ impl Tracker {
                     }
                     _ => None,
                 };
-                Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, fix, r.get(7)?))
+                let ids: (i64, Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                Ok((ids.0, ids.1, ids.2, fix, r.get(7)?, r.get::<_, Option<i64>>(8)?))
             })?;
         let agency: Option<(i64, String)> = conn
             .prepare_cached(
@@ -164,6 +169,7 @@ impl Tracker {
             start,
             expires: end.max(now) + FORGET_AFTER_SECS,
             logged_at: fix.as_ref().map_or(0, |f| f.ts),
+            settled: fix.as_ref().map(|f| f.point).zip(moved_at),
             fix,
             delay,
             agency_logged: agency.clone(),
@@ -241,6 +247,9 @@ impl Run {
             } // else: arrived, so the final delay stands
             self.gps_served(conn, &pattern, ts, along)?;
         }
+        if self.settled.is_none_or(|(p, _)| p.distance(&point) > MOVED_M) {
+            self.settled = Some((point, ts));
+        }
         let parked = self.fix.as_ref().is_some_and(|f| f.point == point);
         if !parked || ts - self.logged_at >= PARKED_LOG_SECS {
             conn.prepare_cached("INSERT OR IGNORE INTO positions VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
@@ -249,10 +258,12 @@ impl Run {
         }
         conn.prepare_cached(
             "UPDATE runs SET vehicle_id = ?2, last_seen = max(last_seen, ?3), pos_ts = ?3,
-                             lat = ?4, lon = ?5, along_m = ?6, delay = ?7
+                             lat = ?4, lon = ?5, along_m = ?6, delay = ?7, moved_at = ?8
              WHERE id = ?1",
         )?
-        .execute(params![self.id, vehicle_id, ts, point.lat, point.lon, along, self.delay])?;
+        .execute(params![
+            self.id, vehicle_id, ts, point.lat, point.lon, along, self.delay, self.settled.map(|s| s.1)
+        ])?;
         self.fix = Some(Fix { ts, point, along });
         Ok(())
     }
@@ -419,6 +430,7 @@ mod tests {
             expires: i64::MAX,
             fix: None,
             logged_at: 0,
+            settled: None,
             delay: None,
             agency_logged: AgencyDelays::default(),
             agency: AgencyDelays::default(),

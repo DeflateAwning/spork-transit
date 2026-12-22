@@ -104,6 +104,7 @@ CREATE TABLE runs (
     last_seen    INTEGER NOT NULL,
     -- latest vehicle state
     pos_ts       INTEGER,
+    moved_at     INTEGER,              -- vehicles stay in the feed long after parking
     lat          REAL,
     lon          REAL,
     along_m      REAL,                 -- null when off the published route
@@ -172,15 +173,45 @@ CREATE TABLE alert_targets (
 CREATE INDEX alert_targets_by_line ON alert_targets(line);
 CREATE INDEX alert_targets_by_stop ON alert_targets(stop_id);
 
--- Freshness and problems per source, for the status display.
+-- Current state of each source, for conditional requests and "last refreshed".
 CREATE TABLE fetch_status (
     feed_id    INTEGER NOT NULL REFERENCES feeds(id),
     source     TEXT NOT NULL,
     checked_at INTEGER NOT NULL,       -- last attempt
-    ok_at      INTEGER,                -- last success
-    feed_ts    INTEGER,                -- timestamp inside the feed
+    ok_at      INTEGER,                -- last successful attempt
+    feed_ts    INTEGER,                -- when the agency last refreshed the data
     etag       TEXT,
-    error      TEXT,
-    incomplete INTEGER NOT NULL DEFAULT 0,  -- how many damaged files were seen
+    error      TEXT,                   -- null if the last attempt succeeded
     PRIMARY KEY (feed_id, source)
+) WITHOUT ROWID;
+
+-- Every poll of a realtime source.
+CREATE TABLE polls (
+    feed_id    INTEGER NOT NULL REFERENCES feeds(id),
+    source     TEXT NOT NULL,
+    ts         INTEGER NOT NULL,
+    outcome    TEXT NOT NULL CHECK (outcome IN ('new', 'unchanged', 'error')),
+    incomplete INTEGER NOT NULL,       -- the file was cut short
+    refresh_secs INTEGER,              -- if refreshed: time since the previous refresh
+    monitored_secs INTEGER NOT NULL,   -- as in health_hourly
+    up_secs    INTEGER NOT NULL,
+    PRIMARY KEY (feed_id, source, ts)
+) WITHOUT ROWID;
+
+-- Hourly totals of the same, so that years of history stay quick to chart.
+-- monitored_secs is time the daemon was polling; up_secs is the part of it
+-- during which the agency's data was fresh. The rest of the hour is unknown.
+CREATE TABLE health_hourly (
+    feed_id        INTEGER NOT NULL REFERENCES feeds(id),
+    source         TEXT NOT NULL,
+    hour           INTEGER NOT NULL,   -- Unix time of the start of the hour
+    polls          INTEGER NOT NULL,
+    errors         INTEGER NOT NULL,
+    incomplete     INTEGER NOT NULL,
+    refreshes      INTEGER NOT NULL,
+    refresh_secs   INTEGER NOT NULL,   -- sum; divide by refreshes for the mean
+    max_refresh_secs INTEGER NOT NULL,
+    monitored_secs INTEGER NOT NULL,
+    up_secs        INTEGER NOT NULL,
+    PRIMARY KEY (feed_id, source, hour)
 ) WITHOUT ROWID;

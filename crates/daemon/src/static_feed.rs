@@ -11,6 +11,9 @@ use tracing::{error, info};
 use crate::fetch::{self, Fetched, Outcome, Source};
 
 const NAME: &str = "static";
+/// Unpacking a large city's schedule can take 2 GB of memory, so feeds take
+/// turns.
+static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const RETRY: Duration = Duration::from_secs(300);
 
 pub async fn run(
@@ -33,9 +36,11 @@ pub async fn run(
     let archive = config.archive_dir.join(&key);
     loop {
         let result = source.fetch(&client).await;
+        let turn = LOADING.lock().await;
         let now = jiff::Timestamp::now().as_second();
         let result = result
             .and_then(|fetched| block_in_place(|| store(&mut conn, feed_id, &feed, &archive, fetched, now)));
+        drop(turn);
         let wait = match &result {
             Ok(()) => Duration::from_secs(config.static_poll_secs),
             Err(e) => {

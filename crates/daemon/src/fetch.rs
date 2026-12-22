@@ -63,7 +63,8 @@ pub fn plausible(ts: i64, now: i64) -> bool {
 /// Data older than this counts as an outage. Calgary normally refreshes every
 /// 30 seconds.
 pub const FRESH_SECS: i64 = 180;
-/// If polls are further apart than this, the daemon wasn't watching in between.
+/// If polls are further apart than this, or than two polling periods, the
+/// daemon wasn't watching in between.
 const MAX_POLL_GAP_SECS: i64 = 120;
 
 pub enum Outcome<'a> {
@@ -104,7 +105,14 @@ pub fn record_status(
 }
 
 /// Log a poll of a realtime source for the refresh-rate and uptime statistics.
-pub fn record_poll(conn: &Connection, feed_id: i64, source: &str, now: i64, outcome: Outcome) -> Result<()> {
+pub fn record_poll(
+    conn: &Connection,
+    feed_id: i64,
+    source: &str,
+    now: i64,
+    period: i64,
+    outcome: Outcome,
+) -> Result<()> {
     let before = conn
         .prepare_cached("SELECT checked_at, feed_ts FROM fetch_status WHERE feed_id = ?1 AND source = ?2")?
         .query_row(params![feed_id, source], |r| Ok(Status { checked_at: r.get(0)?, feed_ts: r.get(1)? }))
@@ -116,7 +124,8 @@ pub fn record_poll(conn: &Connection, feed_id: i64, source: &str, now: i64, outc
         Outcome::Unchanged => ("unchanged", false, None),
         Outcome::Error { incomplete, .. } => ("error", incomplete, None),
     };
-    let gap = before.as_ref().map(|b| now - b.checked_at).filter(|g| (0..=MAX_POLL_GAP_SECS).contains(g));
+    let max_gap = MAX_POLL_GAP_SECS.max(2 * period);
+    let gap = before.as_ref().map(|b| now - b.checked_at).filter(|g| (0..=max_gap).contains(g));
     let old_ts = before.as_ref().and_then(|b| b.feed_ts);
     // An interval that spans time we weren't watching says nothing about the agency.
     let refresh = match (gap, old_ts, new_ts) {
@@ -159,7 +168,7 @@ pub fn record_poll(conn: &Connection, feed_id: i64, source: &str, now: i64, outc
 pub fn check(config: &Config, now: i64) -> Result<()> {
     let conn = Connection::open_with_flags(&config.database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(Duration::from_secs(3))?;
-    for key in config.feeds.keys() {
+    for (key, feed) in &config.feeds {
         let polled: Option<i64> = conn.query_row(
             "SELECT max(checked_at) FROM fetch_status s JOIN feeds f ON f.id = s.feed_id
              WHERE f.key = ?1 AND s.source != 'static'",
@@ -167,7 +176,7 @@ pub fn check(config: &Config, now: i64) -> Result<()> {
             |r| r.get(0),
         )?;
         let age = now - polled.with_context(|| format!("{key} has never been polled"))?;
-        ensure!(age <= 180 + config.realtime_poll_secs as i64, "{key} was last polled {age} s ago");
+        ensure!(age <= 180 + config.poll_secs(feed) as i64, "{key} was last polled {age} s ago");
     }
     Ok(())
 }
@@ -178,19 +187,35 @@ mod tests {
     use spork_core::db;
 
     #[test]
+    fn slowly_polled_feeds_are_still_monitored() {
+        let conn = db::open_in_memory().unwrap();
+        let id = db::feed_id(&conn, "t", "T").unwrap();
+        for t in [7200, 7470, 7740] {
+            let outcome = Outcome::New { feed_ts: Some(t - 20), incomplete: false };
+            record_poll(&conn, id, "v", t, 270, outcome).unwrap();
+        }
+        let row: (i64, i64) = conn
+            .query_row("SELECT monitored_secs, up_secs FROM health_hourly", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, (540, 540));
+    }
+
+    #[test]
     fn health_separates_agency_outages_from_our_own() {
         let conn = db::open_in_memory().unwrap();
         let id = db::feed_id(&conn, "t", "T").unwrap();
         let new = |ts| Outcome::New { feed_ts: Some(ts), incomplete: false };
         let t = 7200;
-        record_poll(&conn, id, "v", t, new(t - 5)).unwrap();
-        record_poll(&conn, id, "v", t + 30, new(t + 25)).unwrap();
-        record_poll(&conn, id, "v", t + 60, Outcome::Unchanged).unwrap();
+        record_poll(&conn, id, "v", t, 15, new(t - 5)).unwrap();
+        record_poll(&conn, id, "v", t + 30, 15, new(t + 25)).unwrap();
+        record_poll(&conn, id, "v", t + 60, 15, Outcome::Unchanged).unwrap();
         // We stop polling for half an hour, then find a fresh feed: no outage.
-        record_poll(&conn, id, "v", t + 1860, new(t + 1855)).unwrap();
+        record_poll(&conn, id, "v", t + 1860, 15, new(t + 1855)).unwrap();
         // The agency stalls.
         for s in (1960..=2260).step_by(100) {
-            record_poll(&conn, id, "v", t + s, Outcome::Unchanged).unwrap();
+            record_poll(&conn, id, "v", t + s, 15, Outcome::Unchanged).unwrap();
         }
         let row: [i64; 5] = conn
             .query_row(

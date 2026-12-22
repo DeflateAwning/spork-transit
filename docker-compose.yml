@@ -7,6 +7,11 @@ x-app: &app
   restart: unless-stopped
   read_only: true
   tmpfs: [/tmp]
+  environment:
+    # Optional, from .env. Feeds without their key are left out.
+    TRANSLINK_API_KEY: ${TRANSLINK_API_KEY:-}
+    STM_API_KEY: ${STM_API_KEY:-}
+    OCTRANSPO_API_KEY: ${OCTRANSPO_API_KEY:-}
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   volumes:

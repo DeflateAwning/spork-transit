@@ -11,10 +11,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cp target/release/spork-daemon target/release/spork-server /out/
 
 FROM debian:trixie-slim
-# tzdata: Alberta's rules changed in 2026, and stale ones put buses an hour off.
 # sqlite3: for backups, see DEPLOY.md.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates sqlite3 tzdata && \
+    apt-get install -y --no-install-recommends ca-certificates sqlite3 && \
     rm -rf /var/lib/apt/lists/* && \
     useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin spork && \
     install -d -o spork -g spork /app/data

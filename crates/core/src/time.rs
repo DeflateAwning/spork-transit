@@ -1,8 +1,9 @@
 //! GTFS times count seconds from "noon minus 12 hours" on the service date, so
 //! they can exceed 24h and stay correct across DST changes.
 //!
-//! Zones come from the operating system's tzdata. That matters: Alberta stopped
-//! changing its clocks in 2026, and an outdated table puts every bus an hour off.
+//! Zones come from the `jiff-tzdb` crate, not the operating system. Keep it
+//! updated: Alberta stopped changing its clocks in 2026, and an outdated table
+//! puts every bus an hour off.
 
 use anyhow::Result;
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
@@ -60,7 +61,15 @@ mod tests {
         assert_eq!(nearest_day(1_000_000 - 90, 1_000_000), 999_910);
     }
 
-    /// Fails if the host's tzdata predates Alberta's 2026 change.
+    /// Ottawa's and Montreal's schedules use these.
+    #[test]
+    fn older_zone_names_are_known() {
+        for name in ["Canada/Eastern", "America/Montreal"] {
+            TimeZone::get(name).unwrap();
+        }
+    }
+
+    /// Fails if `jiff-tzdb` predates Alberta's 2026 change.
     #[test]
     fn calgary_is_utc_minus_6_in_december_2026() {
         let tz = TimeZone::get("America/Edmonton").unwrap();

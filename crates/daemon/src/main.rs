@@ -46,6 +46,9 @@ async fn main() -> Result<()> {
     if args.check {
         return fetch::check(&config, jiff::Timestamp::now().as_second());
     }
+    for (feed, variable) in &config.skipped {
+        warn!(feed, "not following: it needs an API key in {variable}");
+    }
     let client = reqwest::Client::builder()
         .user_agent(&config.user_agent)
         .connect_timeout(Duration::from_secs(10))
@@ -168,6 +171,10 @@ async fn follow_realtime(
                     }
                 }
             });
+            // A quota leaves no room for learning, second looks or quick retries.
+            if let Some(secs) = feed.realtime_poll_secs {
+                next = asked + (secs as f64).max(source.retry_after.unwrap_or(0.0));
+            }
             tokio::time::sleep_until((started + Duration::from_secs_f64(next)).into()).await;
         }
     };
@@ -205,15 +212,16 @@ fn handle(
     now: i64,
 ) -> Result<bool> {
     let feed_id = tracker.feed_id;
+    let period = config.realtime_poll_secs.unwrap_or(0) as i64;
     let bytes = match result {
         Ok(Fetched::New { bytes, .. }) => bytes,
         Ok(Fetched::Unchanged) => {
-            fetch::record_poll(conn, feed_id, name, now, Outcome::Unchanged)?;
+            fetch::record_poll(conn, feed_id, name, now, period, Outcome::Unchanged)?;
             return Ok(false);
         }
         Err(error) => {
             let outcome = Outcome::Error { error: &error, incomplete: false };
-            fetch::record_poll(conn, feed_id, name, now, outcome)?;
+            fetch::record_poll(conn, feed_id, name, now, period, outcome)?;
             return Err(error);
         }
     };
@@ -223,18 +231,18 @@ fn handle(
         warn!(source = name, bytes = bytes.len(), kept = feed.entities.len(), "feed file was cut short");
         if feed.entities.is_empty() {
             let error = &anyhow::anyhow!("the feed file was unreadable");
-            fetch::record_poll(conn, feed_id, name, now, Outcome::Error { error, incomplete })?;
+            fetch::record_poll(conn, feed_id, name, now, period, Outcome::Error { error, incomplete })?;
             return Ok(true);
         }
     }
     let feed_ts = feed.timestamp.filter(|&t| fetch::plausible(t, now)).unwrap_or(now);
-    let tx = conn.transaction()?;
+    let tx = db::begin_write(conn)?;
     match kind {
         Kind::Vehicles => tracker.vehicles(&tx, &feed, feed_ts)?,
         Kind::Trips => tracker.trip_updates(&tx, &feed, feed_ts)?,
         Kind::Alerts => alerts::store(&tx, feed_id, config, &feed, feed_ts)?,
     }
-    fetch::record_poll(&tx, feed_id, name, now, Outcome::New { feed_ts: Some(feed_ts), incomplete })?;
+    fetch::record_poll(&tx, feed_id, name, now, period, Outcome::New { feed_ts: Some(feed_ts), incomplete })?;
     tx.commit()?;
     Ok(incomplete)
 }

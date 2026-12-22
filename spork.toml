@@ -13,6 +13,7 @@ static_poll_secs = 21600
 [feeds.calgary_transit]
 name = "Calgary Transit"
 attribution = "Contains information licensed under the Open Government Licence – City of Calgary"
+center = [-114.066, 51.046]
 static_feed = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
 # Static route ids look like "3-20803"; realtime uses just "3".
 route_id_suffix_separator = "-"
@@ -67,3 +68,75 @@ alerts = "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
 [feeds.calgary_transit.line_colors]
 201 = "#d4202c"
 202 = "#1f66b5"
+
+[feeds.edmonton_ets]
+name = "Edmonton Transit Service"
+# The terms ask that anyone given the data also gets this link.
+attribution = "<a href='https://www.edmonton.ca/sites/default/files/public-files/assets/Web-version2.1-OpenDataAgreement.pdf'>City of Edmonton Open Data Terms of Use</a>"
+center = [-113.494, 53.541]
+static_feed = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip"
+unit_number_in_label = true
+
+[feeds.edmonton_ets.realtime_feeds]
+vehicle_positions = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb"
+trip_update = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb"
+alerts = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Alert/Alerts.pb"
+
+# These realtime feeds go with the "merged" schedule, which includes the subway.
+# The TTC's older ones (bustime.ttc.ca) use the stop ids of its surface-only
+# schedule instead; don't mix them.
+[feeds.toronto_ttc]
+name = "Toronto TTC"
+attribution = "Contains information licensed under the Open Government Licence – Toronto"
+center = [-79.383, 43.670]
+static_feed = "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/b811ead4-6eaf-4adb-8408-d389fb5a069c/resource/c920e221-7a1c-488b-8c5b-6d8cd4e85eaf/download/completegtfs.zip"
+
+[feeds.toronto_ttc.realtime_feeds]
+vehicle_positions = "https://gtfsrt.ttc.ca/vehicles/position?format=binary"
+trip_update = "https://gtfsrt.ttc.ca/trips/update?format=binary"
+alerts = "https://gtfsrt.ttc.ca/alerts/all?format=binary"
+
+# The feeds below need a free API key, taken from the environment. Without it
+# the feed is left out. See "API keys" in the README.
+
+[feeds.vancouver_translink]
+name = "Vancouver TransLink"
+attribution = "Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service."
+center = [-123.050, 49.230]
+static_feed = "https://gtfs-static.translink.ca/gtfs/google_transit.zip"
+# A key allows 1,000 requests a day, shared by the three feeds.
+realtime_poll_secs = 270
+
+[feeds.vancouver_translink.realtime_feeds]
+vehicle_positions = "https://gtfsapi.translink.ca/v3/gtfsposition?apikey=${TRANSLINK_API_KEY}"
+trip_update = "https://gtfsapi.translink.ca/v3/gtfsrealtime?apikey=${TRANSLINK_API_KEY}"
+alerts = "https://gtfsapi.translink.ca/v3/gtfsalerts?apikey=${TRANSLINK_API_KEY}"
+
+# The metro is in the schedule but not in the realtime feeds. The STM publishes
+# alerts only in a format of its own.
+[feeds.montreal_stm]
+name = "Montréal STM"
+attribution = "Data: Société de transport de Montréal (CC BY 4.0)"
+center = [-73.620, 45.520]
+static_feed = "https://www.stm.info/sites/default/files/gtfs/gtfs_stm.zip"
+# A key allows 10,000 requests a day, shared by the two feeds.
+realtime_poll_secs = 20
+headers = { apikey = "${STM_API_KEY}" }
+
+[feeds.montreal_stm.realtime_feeds]
+vehicle_positions = "https://api.stm.info/pub/od/gtfs-rt/ic/v2/vehiclePositions"
+trip_update = "https://api.stm.info/pub/od/gtfs-rt/ic/v2/tripUpdates"
+
+[feeds.ottawa_octranspo]
+name = "Ottawa OC Transpo"
+attribution = "Data: OC Transpo, City of Ottawa"
+center = [-75.695, 45.400]
+static_feed = "https://oct-gtfs-emasagcnfmcgeham.z01.azurefd.net/public-access/GTFSExport.zip"
+# Static route ids look like "1-373", where 373 changes with the schedule.
+route_id_suffix_separator = "-"
+realtime_poll_secs = 30
+headers = { Ocp-Apim-Subscription-Key = "${OCTRANSPO_API_KEY}" }
+
+[feeds.ottawa_octranspo.realtime_feeds]
+vehicle_positions = "https://nextrip-public-api.azure-api.net/octranspo/gtfs-rt-vp/beta/v1/VehiclePositions"
+trip_update = "https://nextrip-public-api.azure-api.net/octranspo/gtfs-rt-tp/beta/v1/TripUpdates"

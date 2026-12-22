@@ -116,6 +116,9 @@ mod tests {
         let config: FeedConfig = FeedConfig {
             name: "T".into(),
             attribution: String::new(),
+            center: [0.0, 0.0],
+            realtime_poll_secs: None,
+            unit_number_in_label: false,
             headers: Default::default(),
             static_feed: String::new(),
             realtime_feeds: spork_core::config::RealtimeFeeds {

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use jiff::tz::TimeZone;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 /// Applied in order; `PRAGMA user_version` counts how many have run. Append
 /// only: databases already in use have run the earlier ones.
@@ -30,6 +30,12 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Start a transaction that will write. It waits its turn now: one that starts
+/// by reading fails at its first write if another feed wrote in between.
+pub fn begin_write(conn: &mut Connection) -> Result<Transaction<'_>> {
+    Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
 pub fn open_in_memory() -> Result<Connection> {
     let mut conn = Connection::open_in_memory()?;
     migrate(&mut conn)?;
@@ -43,7 +49,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         return Ok(());
     }
     // Take the write lock first: daemon and server may start together.
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let tx = begin_write(conn)?;
     let done = version(&tx)?;
     if done > MIGRATIONS.len() {
         bail!("the database is from a newer version of this program");

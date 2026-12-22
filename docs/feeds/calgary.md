@@ -6,3 +6,5 @@
 * Realtime route ids lack the schedule-period suffix (`3`, not `3-20803`).
 * Buses stay listed after parking; after 15 minutes still they show as parked.
 * Trains have no positions or unit numbers.
+* The feed has no line colours or bus models; both are set in `spork.toml`.
+* No API key needed.

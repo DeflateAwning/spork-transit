@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use crate::config::FeedConfig;
+use crate::db::begin_write;
 use crate::geo::{Point, Shape};
 use crate::time::{parse_gtfs_date, parse_gtfs_time};
 
@@ -140,7 +141,8 @@ pub fn ingest(
         ["route_id", "route_short_name", "route_long_name", "route_type", "route_color"],
         |[id, short, long, kind, color]| {
             let key = config.line_key(id).to_string();
-            let short = if short.is_empty() { &key } else { short };
+            // Vancouver's SkyTrain lines have only a long name.
+            let short = [short, long, &key].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
             lines.insert(key.clone(), [short, long, kind, color].map(String::from));
             line_of_route.insert(id.to_string(), key);
             Ok(())
@@ -213,7 +215,7 @@ pub fn ingest(
     ensure!(!service_dates.is_empty(), "feed has no service dates");
     ensure!(!trips.is_empty(), "feed has no trips");
 
-    let tx = conn.transaction()?;
+    let tx = begin_write(conn)?;
     tx.execute("UPDATE feeds SET timezone = ?2 WHERE id = ?1", params![feed_id, timezone])?;
     let version: i64 = tx.query_row(
         "INSERT INTO feed_versions (feed_id, sha256, fetched_at, last_seen_at, size)
@@ -226,7 +228,9 @@ pub fn ingest(
         for (key, [short, long, kind, color]) in &lines {
             let color = (color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit()))
                 .then(|| format!("#{color}"));
-            insert.execute(params![version, key, short, long, kind.parse().unwrap_or(3i64), color])?;
+            // Extended types 700 to 799 are all kinds of bus.
+            let kind = kind.parse().ok().filter(|k| !(700..800).contains(k)).unwrap_or(3i64);
+            insert.execute(params![version, key, short, long, kind, color])?;
         }
         let mut insert = tx.prepare("INSERT OR IGNORE INTO stops VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
         for (id, code, name, point) in &stops {

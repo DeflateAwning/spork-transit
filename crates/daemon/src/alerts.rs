@@ -7,8 +7,16 @@ use spork_core::realtime::{Alert, Feed, TranslatedString};
 use spork_core::static_gtfs::sha256_hex;
 
 const EFFECTS: [&str; 11] = [
-    "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "ADDITIONAL_SERVICE",
-    "MODIFIED_SERVICE", "OTHER_EFFECT", "UNKNOWN_EFFECT", "STOP_MOVED", "NO_EFFECT",
+    "NO_SERVICE",
+    "REDUCED_SERVICE",
+    "SIGNIFICANT_DELAYS",
+    "DETOUR",
+    "ADDITIONAL_SERVICE",
+    "MODIFIED_SERVICE",
+    "OTHER_EFFECT",
+    "UNKNOWN_EFFECT",
+    "STOP_MOVED",
+    "NO_EFFECT",
     "ACCESSIBILITY_ISSUE",
 ];
 
@@ -37,8 +45,7 @@ pub fn store(conn: &Connection, feed_id: i64, config: &FeedConfig, feed: &Feed, 
             SET last_seen = excluded.last_seen, removed_at = NULL
          RETURNING id",
     )?;
-    let mut target =
-        conn.prepare_cached("INSERT OR IGNORE INTO alert_targets VALUES (?1, ?2, ?3)")?;
+    let mut target = conn.prepare_cached("INSERT OR IGNORE INTO alert_targets VALUES (?1, ?2, ?3)")?;
     for entity in &feed.entities {
         let Some(alert) = &entity.alert else { continue };
         let (header, description, url) =
@@ -118,9 +125,12 @@ mod tests {
             },
             route_id_suffix_separator: Some("-".into()),
             line_colors: Default::default(),
+            lost_property_url: None,
+            fleet: vec![],
         };
         let removed = |alert: &str| -> Option<i64> {
-            conn.query_row("SELECT removed_at FROM alerts WHERE alert_id = ?1", [alert], |r| r.get(0)).unwrap()
+            conn.query_row("SELECT removed_at FROM alerts WHERE alert_id = ?1", [alert], |r| r.get(0))
+                .unwrap()
         };
         store(&conn, id, &config, &feed(&["a", "b"], true), 100).unwrap();
         store(&conn, id, &config, &feed(&["a"], false), 200).unwrap();
@@ -130,9 +140,11 @@ mod tests {
         store(&conn, id, &config, &feed(&["a", "b"], true), 400).unwrap();
         assert_eq!(removed("b"), None);
         let (line, effect): (String, String) = conn
-            .query_row("SELECT line, effect FROM alert_targets JOIN alerts ON id = alert_pk LIMIT 1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            .query_row(
+                "SELECT line, effect FROM alert_targets JOIN alerts ON id = alert_pk LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!((line.as_str(), effect.as_str()), ("3", "DETOUR"));
     }

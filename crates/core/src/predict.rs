@@ -24,8 +24,7 @@ const DELAY_SD: f64 = 150.0;
 /// Weight of a weekday trip when predicting a Sunday, and so on.
 const OTHER_DAY_KIND: f64 = 0.15;
 /// Standard normal quantiles at 5%, 15%, ... 95%.
-const NORMAL_DRAWS: [f64; 10] =
-    [-1.645, -1.036, -0.674, -0.385, -0.126, 0.126, 0.385, 0.674, 1.036, 1.645];
+const NORMAL_DRAWS: [f64; 10] = [-1.645, -1.036, -0.674, -0.385, -0.126, 0.126, 0.385, 0.674, 1.036, 1.645];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DayKind {
@@ -114,9 +113,7 @@ pub fn estimate(q: &Query, history: &[PastTrip]) -> Estimate {
 
     let horizon = q.horizon_secs.max(0.0);
     let (center, sd) = match q.anchor {
-        Some(a) => {
-            (q.agency_delay.unwrap_or(a.delay), 20.0 + 3.0 * (horizon + a.age_secs).sqrt())
-        }
+        Some(a) => (q.agency_delay.unwrap_or(a.delay), 20.0 + 3.0 * (horizon + a.age_secs).sqrt()),
         None => (q.agency_delay.unwrap_or(0), (90.0 + 3.0 * horizon.sqrt()).min(300.0)),
     };
     let each = PRIOR_WEIGHT / NORMAL_DRAWS.len() as f64;

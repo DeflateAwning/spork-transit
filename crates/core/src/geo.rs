@@ -10,9 +10,7 @@ pub struct Point {
 
 impl Point {
     pub fn is_plausible(&self) -> bool {
-        self.lat.abs() <= 90.0
-            && self.lon.abs() <= 180.0
-            && (self.lat.abs() > 0.01 || self.lon.abs() > 0.01)
+        self.lat.abs() <= 90.0 && self.lon.abs() <= 180.0 && (self.lat.abs() > 0.01 || self.lon.abs() > 0.01)
     }
     /// Offset in metres (east, north) from `self` to `other`.
     fn offset(&self, other: &Point) -> (f64, f64) {
@@ -74,10 +72,7 @@ impl Shape {
             let (px, py) = seg[0].offset(&p);
             let len2 = dx * dx + dy * dy;
             let t = if len2 > 0.0 { ((px * dx + py * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-            Projection {
-                along: along[0] + t * (along[1] - along[0]),
-                off: (px - t * dx).hypot(py - t * dy),
-            }
+            Projection { along: along[0] + t * (along[1] - along[0]), off: (px - t * dx).hypot(py - t * dy) }
         })
     }
 
@@ -153,10 +148,12 @@ impl Shape {
 
     pub fn from_blob(blob: &[u8]) -> Self {
         let values: Vec<f64> = blob
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64 / 1e6)
             .collect();
-        Shape::new(values.chunks_exact(2).map(|c| Point { lat: c[0], lon: c[1] }).collect())
+        Shape::new(values.as_chunks::<2>().0.iter().map(|c| Point { lat: c[0], lon: c[1] }).collect())
     }
 }
 

@@ -37,12 +37,7 @@ impl Table {
             bytes.drain(..3);
         }
         let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(Cursor::new(bytes));
-        let columns = reader
-            .headers()?
-            .iter()
-            .enumerate()
-            .map(|(i, h)| (h.trim().to_string(), i))
-            .collect();
+        let columns = reader.headers()?.iter().enumerate().map(|(i, h)| (h.trim().to_string(), i)).collect();
         Ok(Some(Table { reader, columns }))
     }
 
@@ -157,9 +152,8 @@ pub fn ingest(
     Table::required(&mut zip, "trips.txt")?.each(
         ["trip_id", "service_id", "route_id", "direction_id", "trip_headsign", "shape_id"],
         |[id, service, route, direction, headsign, shape]| {
-            let line = line_of_route
-                .get(route)
-                .with_context(|| format!("trip {id} has unknown route {route}"))?;
+            let line =
+                line_of_route.get(route).with_context(|| format!("trip {id} has unknown route {route}"))?;
             trip_index.insert(id.to_string(), trips.len());
             trips.push(Trip {
                 trip_id: id.into(),
@@ -246,16 +240,21 @@ pub fn ingest(
         }
 
         let mut patterns = PatternWriter::new(&tx, &stops, &raw_shapes)?;
-        let mut insert =
-            tx.prepare("INSERT OR IGNORE INTO trips VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+        let mut insert = tx.prepare("INSERT OR IGNORE INTO trips VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
         for trip in &mut trips {
             trip.stop_times.sort_by_key(|s| s.seq);
             let Some((pattern, start)) = patterns.save(&trip.shape_id, &trip.stop_times)? else {
                 continue;
             };
             insert.execute(params![
-                version, trip.trip_id, trip.service_id, trip.line, trip.direction, trip.headsign,
-                pattern, start
+                version,
+                trip.trip_id,
+                trip.service_id,
+                trip.line,
+                trip.direction,
+                trip.headsign,
+                pattern,
+                start
             ])?;
         }
     }
@@ -269,8 +268,16 @@ fn read_service_dates(zip: &mut Archive) -> Result<BTreeSet<(Date, String)>> {
     if let Some(table) = Table::open(zip, "calendar.txt")? {
         table.each(
             [
-                "service_id", "start_date", "end_date", "monday", "tuesday", "wednesday",
-                "thursday", "friday", "saturday", "sunday",
+                "service_id",
+                "start_date",
+                "end_date",
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
             ],
             |[id, start, end, days @ ..]| {
                 let (Some(start), Some(end)) = (parse_gtfs_date(start), parse_gtfs_date(end)) else {
@@ -300,13 +307,16 @@ fn read_service_dates(zip: &mut Archive) -> Result<BTreeSet<(Date, String)>> {
     Ok(dates)
 }
 
+/// Shape id, then (sequence, stop index, arrival, departure) for every stop.
+type PatternKey = (String, Vec<(i64, u32, i32, i32)>);
+
 /// Deduplicates shapes and patterns by content hash.
 struct PatternWriter<'a> {
     conn: &'a Connection,
     stops: &'a [(String, String, String, Option<Point>)],
     raw_shapes: &'a HashMap<String, RawShape>,
     /// Keyed by the feed's identifiers, to skip rehashing repeats within a file.
-    seen: HashMap<(String, Vec<(i64, u32, i32, i32)>), i64>,
+    seen: HashMap<PatternKey, i64>,
 }
 
 impl<'a> PatternWriter<'a> {
@@ -332,10 +342,8 @@ impl<'a> PatternWriter<'a> {
             return Ok(Some((id, start)));
         }
 
-        let stop_points: Vec<Point> = stop_times
-            .iter()
-            .filter_map(|s| self.stops[s.stop as usize].3)
-            .collect();
+        let stop_points: Vec<Point> =
+            stop_times.iter().filter_map(|s| self.stops[s.stop as usize].3).collect();
         if stop_points.len() != stop_times.len() || stop_times.len() < 2 {
             return Ok(None);
         }
@@ -347,12 +355,14 @@ impl<'a> PatternWriter<'a> {
         let along = place_stops(&shape, raw, stop_times, &stop_points);
 
         let blob = shape.to_blob();
-        let shape_pk = self.upsert(
-            "INSERT INTO shapes (hash, points) VALUES (?1, ?2) ON CONFLICT DO NOTHING RETURNING id",
-            "SELECT id FROM shapes WHERE hash = ?1",
-            &sha256_hex(&blob),
-            &[&blob],
-        )?.0;
+        let shape_pk = self
+            .upsert(
+                "INSERT INTO shapes (hash, points) VALUES (?1, ?2) ON CONFLICT DO NOTHING RETURNING id",
+                "SELECT id FROM shapes WHERE hash = ?1",
+                &sha256_hex(&blob),
+                &[&blob],
+            )?
+            .0;
 
         let mut text = format!("{shape_pk}");
         for ((seq, stop, arr, dep), along) in key.1.iter().zip(&along) {
@@ -387,11 +397,7 @@ impl<'a> PatternWriter<'a> {
     ) -> Result<(i64, bool)> {
         let mut values: Vec<&dyn rusqlite::ToSql> = vec![&hash];
         values.extend(rest);
-        let new = self
-            .conn
-            .prepare_cached(insert)?
-            .query_row(&values[..], |r| r.get(0))
-            .optional()?;
+        let new = self.conn.prepare_cached(insert)?.query_row(&values[..], |r| r.get(0)).optional()?;
         match new {
             Some(id) => Ok((id, true)),
             None => Ok((self.conn.prepare_cached(select)?.query_row([hash], |r| r.get(0))?, false)),
@@ -401,8 +407,7 @@ impl<'a> PatternWriter<'a> {
 
 /// Times may be blank between timepoints; spread those stops evenly.
 fn fill_times(stop_times: &[StopTime]) -> Option<Vec<(i32, i32)>> {
-    let mut out: Vec<Option<(i32, i32)>> =
-        stop_times.iter().map(|s| s.arr.zip(s.dep)).collect();
+    let mut out: Vec<Option<(i32, i32)>> = stop_times.iter().map(|s| s.arr.zip(s.dep)).collect();
     (*out.first()?)?;
     (*out.last()?)?;
     let mut prev = 0;
@@ -421,12 +426,7 @@ fn fill_times(stop_times: &[StopTime]) -> Option<Vec<(i32, i32)>> {
 }
 
 /// Metres along the shape for each stop, never decreasing.
-fn place_stops(
-    shape: &Shape,
-    raw: Option<&RawShape>,
-    stop_times: &[StopTime],
-    points: &[Point],
-) -> Vec<f64> {
+fn place_stops(shape: &Shape, raw: Option<&RawShape>, stop_times: &[StopTime], points: &[Point]) -> Vec<f64> {
     // Prefer the feed's own distances (any unit), mapped through the shape.
     let feed_dist: Option<Vec<f64>> = raw.and_then(|r| r.points.iter().map(|p| p.2).collect());
     if let (Some(shape_dist), Some(stop_dist)) =

@@ -41,6 +41,22 @@ pub struct FeedConfig {
     /// Colours for lines when the feed has none, by line key.
     #[serde(default)]
     pub line_colors: BTreeMap<String, String>,
+    /// Where riders report lost items.
+    #[serde(default)]
+    pub lost_property_url: Option<String>,
+    /// Vehicle models by unit number.
+    #[serde(default)]
+    pub fleet: Vec<FleetRange>,
+}
+
+/// Units `from..=to` are all the same model.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FleetRange {
+    pub from: u32,
+    pub to: u32,
+    pub model: String,
+    pub built: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,10 +79,9 @@ fn default_static_poll() -> u64 {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("reading config {}", path.display()))?;
-        let config: Config =
-            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+        let config: Config = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         ensure!(!config.feeds.is_empty(), "config has no feeds");
         ensure!(config.realtime_poll_secs >= 5, "realtime_poll_secs must be at least 5");
         ensure!(config.static_poll_secs >= 60, "static_poll_secs must be at least 60");
@@ -75,10 +90,34 @@ impl Config {
 }
 
 impl FeedConfig {
+    pub fn fleet_entry(&self, vehicle_id: &str) -> Option<&FleetRange> {
+        let unit: u32 = vehicle_id.parse().ok()?;
+        self.fleet.iter().find(|f| (f.from..=f.to).contains(&unit))
+    }
+
     pub fn line_key<'a>(&self, route_id: &'a str) -> &'a str {
         match &self.route_id_suffix_separator {
             Some(sep) => route_id.split_once(sep.as_str()).map_or(route_id, |(key, _)| key),
             None => route_id,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shipped_config_is_valid() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spork.toml");
+        let config = Config::load(&path).unwrap();
+        let calgary = &config.feeds["calgary_transit"];
+        assert_eq!(calgary.line_key("3-20803"), "3");
+        assert_eq!(calgary.line_colors["201"], "#d4202c");
+        assert_eq!(calgary.fleet_entry("8223").unwrap().model, "New Flyer XD40");
+        assert!(calgary.fleet_entry("9999").is_none() && calgary.fleet_entry("x").is_none());
+        for pair in calgary.fleet.windows(2) {
+            assert!(pair[0].from <= pair[0].to && pair[0].to < pair[1].from, "{pair:?}");
         }
     }
 }

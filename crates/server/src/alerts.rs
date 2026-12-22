@@ -69,7 +69,9 @@ fn title(header: &str, description: &str) -> String {
         .map(|(i, _)| i)
         .find(|&i| {
             let last_word = text[..i].rsplit(' ').next().unwrap_or("");
-            i >= 25 && !last_word.contains('.') && last_word.len() > 2
+            i >= 25
+                && !last_word.contains('.')
+                && last_word.len() > 2
                 && text[i + 2..].starts_with(char::is_uppercase)
         })
         .unwrap_or(text.len());

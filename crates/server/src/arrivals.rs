@@ -43,9 +43,8 @@ fn history(ctx: &Ctx, line: &str, direction: i64, start_secs: i64) -> ApiResult<
            AND r.start_secs BETWEEN ?5 AND ?6
          ORDER BY r.id",
     )?;
-    let mut rows = query.query(params![
-        ctx.feed.id, line, direction, since, hour * 3600 - 5400, hour * 3600 + 9000
-    ])?;
+    let mut rows =
+        query.query(params![ctx.feed.id, line, direction, since, hour * 3600 - 5400, hour * 3600 + 9000])?;
     let mut trips: Vec<(i64, PastTrip)> = Vec::new();
     while let Some(r) = rows.next()? {
         let (id, delay): (i64, i64) = (r.get(0)?, r.get(4)?);
@@ -131,7 +130,8 @@ pub fn forecast_run(ctx: &Ctx, run: &Run, pattern: &Pattern) -> ApiResult<Vec<St
     let direction = run.direction.unwrap_or(0);
     let date: Date = run.date.parse()?;
     let history = history(ctx, line, direction, run.start_secs)?;
-    let past: Vec<PastTrip> = history.iter().filter(|(id, _)| *id != run.id).map(|(_, t)| t.clone()).collect();
+    let past: Vec<PastTrip> =
+        history.iter().filter(|(id, _)| *id != run.id).map(|(_, t)| t.clone()).collect();
 
     let mut out = Vec::with_capacity(pattern.stops.len());
     let mut floor = [ctx.now; 3];
@@ -191,7 +191,12 @@ pub struct Departure {
 
 /// Upcoming departures from the given stops, soonest first. `limit_per_line`
 /// bounds the work: only that many are forecast per stop, line and direction.
-pub fn departures(ctx: &Ctx, stop_ids: &[&str], horizon_secs: i64, limit_per_line: usize) -> ApiResult<Vec<Departure>> {
+pub fn departures(
+    ctx: &Ctx,
+    stop_ids: &[&str],
+    horizon_secs: i64,
+    limit_per_line: usize,
+) -> ApiResult<Vec<Departure>> {
     const MAX_LATE_SECS: i64 = 3600;
     struct Row {
         dep: Departure,
@@ -219,9 +224,8 @@ pub fn departures(ctx: &Ctx, stop_ids: &[&str], horizon_secs: i64, limit_per_lin
         for &stop in stop_ids {
             let from = ctx.now - day_start - MAX_LATE_SECS;
             let to = ctx.now - day_start + horizon_secs;
-            let found = query.query_map(
-                params![version, date.to_string(), stop, from, to, ctx.feed.id],
-                |r| {
+            let found =
+                query.query_map(params![version, date.to_string(), stop, from, to, ctx.feed.id], |r| {
                     let start_secs: i64 = r.get(3)?;
                     Ok(Row {
                         dep: Departure {
@@ -242,8 +246,7 @@ pub fn departures(ctx: &Ctx, stop_ids: &[&str], horizon_secs: i64, limit_per_lin
                         date,
                         day_start,
                     })
-                },
-            )?;
+                })?;
             for row in found {
                 rows.push(row?);
             }
@@ -266,10 +269,10 @@ pub fn departures(ctx: &Ctx, stop_ids: &[&str], horizon_secs: i64, limit_per_lin
         }
         match dep.run {
             Some(id) => {
-                if !runs.contains_key(&id) {
+                if let std::collections::hash_map::Entry::Vacant(e) = runs.entry(id) {
                     let run = Run::load(ctx, id)?;
                     let forecasts = forecast_run(ctx, &run, &pattern)?;
-                    runs.insert(id, (run, forecasts));
+                    e.insert((run, forecasts));
                 }
                 let (run, forecasts) = &runs[&id];
                 let Some(at_stop) = forecasts.get(i) else { continue };

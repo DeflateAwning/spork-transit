@@ -12,6 +12,47 @@ attribution = "Contains information licensed under the Open Government Licence �
 static_feed = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
 # Static route ids look like "3-20803"; realtime uses just "3".
 route_id_suffix_separator = "-"
+lost_property_url = "https://www.calgarytransit.com/contact-us/submit-a-request-online.html"
+# The feed gives unit numbers but not models. These ranges are from the
+# enthusiast-run list at https://transit55.ca/calgary/buses (December 2026).
+# Trains don't report a unit number at all.
+fleet = [
+  { from = 1200, to = 1336, model = "Arboc Spirit of Freedom", built = "2018" },
+  { from = 1337, to = 1356, model = "Arboc Freedom", built = "2023" },
+  { from = 1357, to = 1516, model = "Arboc Freedom", built = "2025" },
+  { from = 1824, to = 1834, model = "Arboc Spirit of Freedom", built = "2013" },
+  { from = 1835, to = 1844, model = "Arboc Spirit of Freedom", built = "2013–2014" },
+  { from = 1846, to = 1880, model = "Arboc Spirit of Freedom", built = "2015" },
+  { from = 6001, to = 6006, model = "New Flyer D60LFR", built = "2007" },
+  { from = 6007, to = 6021, model = "New Flyer D60LFR", built = "2007–2008" },
+  { from = 6022, to = 6041, model = "New Flyer D60LFR", built = "2008" },
+  { from = 6042, to = 6063, model = "New Flyer D60LFR", built = "2009" },
+  { from = 6064, to = 6073, model = "New Flyer XD60", built = "2013" },
+  { from = 6074, to = 6093, model = "New Flyer XD60", built = "2014" },
+  { from = 6094, to = 6094, model = "New Flyer XD60", built = "2013" },
+  { from = 7701, to = 7782, model = "New Flyer D40LF", built = "2001" },
+  { from = 7783, to = 7817, model = "New Flyer D40LF", built = "2002" },
+  { from = 7818, to = 7858, model = "New Flyer D40LF", built = "2003" },
+  { from = 7859, to = 7890, model = "New Flyer D40LF", built = "2004" },
+  { from = 7891, to = 7962, model = "New Flyer D40LF", built = "2005" },
+  { from = 7963, to = 7980, model = "New Flyer D40LF", built = "2006" },
+  { from = 7981, to = 8015, model = "New Flyer D40LF", built = "2007" },
+  { from = 8016, to = 8065, model = "New Flyer D40LF", built = "2007–2008" },
+  { from = 8066, to = 8095, model = "New Flyer D40LFR", built = "2008" },
+  { from = 8101, to = 8130, model = "Nova Bus LFS", built = "2010" },
+  { from = 8131, to = 8158, model = "Nova Bus LFS", built = "2010–2011" },
+  { from = 8159, to = 8180, model = "Nova Bus LFS", built = "2011" },
+  { from = 8181, to = 8200, model = "Nova Bus LFS", built = "2012" },
+  { from = 8201, to = 8202, model = "New Flyer XN40", built = "2012" },
+  { from = 8203, to = 8204, model = "Nova Bus LFS CNG", built = "2013" },
+  { from = 8205, to = 8354, model = "New Flyer XD40", built = "2013–2014" },
+  { from = 8355, to = 8394, model = "Nova Bus LFS CNG", built = "2018–2019" },
+  { from = 8395, to = 8464, model = "Nova Bus LFS CNG", built = "2019–2020" },
+  { from = 8465, to = 8521, model = "Nova Bus LFS CNG", built = "2022" },
+  { from = 8522, to = 8596, model = "Nova Bus LFS CNG", built = "2024" },
+  { from = 8597, to = 8656, model = "Nova Bus LFS CNG", built = "2025" },
+  { from = 8657, to = 8749, model = "Nova Bus LFS CNG", built = "2026" },
+]
 
 [feeds.calgary_transit.realtime_feeds]
 vehicle_positions = "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream"

@@ -28,7 +28,9 @@ pub struct Pattern {
 impl Pattern {
     pub fn load(conn: &Connection, id: i64) -> Result<Pattern> {
         let blob: Vec<u8> = conn
-            .prepare_cached("SELECT s.points FROM patterns p JOIN shapes s ON s.id = p.shape_id WHERE p.id = ?1")?
+            .prepare_cached(
+                "SELECT s.points FROM patterns p JOIN shapes s ON s.id = p.shape_id WHERE p.id = ?1",
+            )?
             .query_row([id], |r| r.get(0))?;
         let stops = conn
             .prepare_cached(
@@ -265,7 +267,10 @@ mod tests {
         let d = AgencyDelays::new([(4, Some(60)), (5, Some(60)), (6, None), (7, Some(30))]);
         assert_eq!(d.encode(), "4:60,6:x,7:30");
         assert_eq!(AgencyDelays::parse(&d.encode()), d);
-        assert_eq!((d.delay_at(3), d.delay_at(5), d.delay_at(6), d.delay_at(9)), (None, Some(60), None, Some(30)));
+        assert_eq!(
+            (d.delay_at(3), d.delay_at(5), d.delay_at(6), d.delay_at(9)),
+            (None, Some(60), None, Some(30))
+        );
         assert!(d.is_skipped(6) && !d.is_skipped(3));
     }
 }

@@ -14,6 +14,7 @@ use crate::arrivals::{Departure, departures};
 use crate::live;
 use crate::network::all_lines;
 use crate::state::{ApiError, ApiResult, App, Ctx};
+use crate::vehicles;
 
 const HORIZON_SECS: i64 = 2 * 3600;
 
@@ -170,7 +171,7 @@ pub async fn search(
     let text: String = q.q.trim().trim_start_matches('#').to_lowercase().chars().take(80).collect();
     app.feed(feed, move |ctx| {
         if text.is_empty() {
-            return Ok(json!({ "lines": [], "stops": [] }));
+            return Ok(json!({ "lines": [], "stops": [], "vehicles": [] }));
         }
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut lines: Vec<(u8, Value)> = all_lines(ctx)?
@@ -196,7 +197,13 @@ pub async fn search(
             .conn
             .prepare_cached("SELECT stop_id, code, name, lat, lon FROM stops WHERE version_id = ?1")?
             .query_map([ctx.version], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, f64>(3)?, r.get::<_, f64>(4)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, f64>(4)?,
+                ))
             })?
             .filter_map(|row| {
                 let (id, code, name, lat, lon) = match row {
@@ -206,10 +213,12 @@ pub async fn search(
                 let lower = name.to_lowercase();
                 let rank = if code == text || id == text {
                     0
-                } else if words.iter().all(|w| lower.split(|c: char| !c.is_alphanumeric()).any(|n| {
-                    // "7 av" means 7 Avenue, not 72 Avenue.
-                    n == *w || (n.starts_with(w) && w.parse::<u32>().is_err())
-                })) {
+                } else if words.iter().all(|w| {
+                    lower.split(|c: char| !c.is_alphanumeric()).any(|n| {
+                        // "7 av" means 7 Avenue, not 72 Avenue.
+                        n == *w || (n.starts_with(w) && w.parse::<u32>().is_err())
+                    })
+                }) {
                     1
                 } else if code.starts_with(&text) {
                     2
@@ -227,6 +236,7 @@ pub async fn search(
         Ok(json!({
             "lines": lines.into_iter().map(|l| l.1).collect::<Vec<_>>(),
             "stops": stops.into_iter().map(|s| s.2).collect::<Vec<_>>(),
+            "vehicles": vehicles::matching(ctx, &text)?,
         }))
     })
     .await

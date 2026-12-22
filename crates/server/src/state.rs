@@ -159,13 +159,13 @@ pub async fn feeds(State(app): State<Arc<App>>) -> ApiResult<Json<serde_json::Va
         let mut out = Vec::new();
         for (key, feed) in &app.feeds {
             // Send the offset itself: browsers often have outdated zone tables.
-            let offset = db::feed_timezone(conn, feed.id)?
-                .map(|tz| tz.to_offset(Timestamp::now()).seconds());
+            let offset = db::feed_timezone(conn, feed.id)?.map(|tz| tz.to_offset(Timestamp::now()).seconds());
             out.push(json!({
                 "key": key,
                 "name": feed.config.name,
                 "attribution": feed.config.attribution,
                 "utc_offset_secs": offset,
+                "lost_property_url": feed.config.lost_property_url,
             }));
         }
         Ok(Json(json!(out)))

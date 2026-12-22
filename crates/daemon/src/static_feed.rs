@@ -34,9 +34,8 @@ pub async fn run(
     loop {
         let result = source.fetch(&client).await;
         let now = jiff::Timestamp::now().as_second();
-        let result = result.and_then(|fetched| {
-            block_in_place(|| store(&mut conn, feed_id, &feed, &archive, fetched, now))
-        });
+        let result = result
+            .and_then(|fetched| block_in_place(|| store(&mut conn, feed_id, &feed, &archive, fetched, now)));
         let wait = match &result {
             Ok(()) => Duration::from_secs(config.static_poll_secs),
             Err(e) => {

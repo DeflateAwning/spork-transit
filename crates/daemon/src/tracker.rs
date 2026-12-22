@@ -218,8 +218,12 @@ impl Tracker {
             let Some(trip) = &update.trip else { continue };
             let Some(trip_id) = trip.trip_id.as_deref().filter(|t| !t.is_empty()) else { continue };
             let cancelled = trip.schedule_relationship == Some(CANCELED);
-            self.run(conn, trip, trip_id, feed_ts)?
-                .predicted(conn, feed_ts, cancelled, &update.stop_time_update)?;
+            self.run(conn, trip, trip_id, feed_ts)?.predicted(
+                conn,
+                feed_ts,
+                cancelled,
+                &update.stop_time_update,
+            )?;
             present.insert(trip_id);
         }
         if feed.complete {
@@ -262,7 +266,14 @@ impl Run {
              WHERE id = ?1",
         )?
         .execute(params![
-            self.id, vehicle_id, ts, point.lat, point.lon, along, self.delay, self.settled.map(|s| s.1)
+            self.id,
+            vehicle_id,
+            ts,
+            point.lat,
+            point.lon,
+            along,
+            self.delay,
+            self.settled.map(|s| s.1)
         ])?;
         self.fix = Some(Fix { ts, point, along });
         Ok(())
@@ -286,19 +297,34 @@ impl Run {
         Ok(())
     }
 
-    fn log_stop(&self, conn: &Connection, seq: i64, stop: &str, sched: i64, ts: i64, source: &str) -> Result<()> {
+    fn log_stop(
+        &self,
+        conn: &Connection,
+        seq: i64,
+        stop: &str,
+        sched: i64,
+        ts: i64,
+        source: &str,
+    ) -> Result<()> {
         conn.prepare_cached("INSERT OR REPLACE INTO stop_events VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
             .execute(params![self.id, seq, stop, sched, ts, source])?;
         Ok(())
     }
 
-    fn predicted(&mut self, conn: &Connection, now: i64, cancelled: bool, updates: &[StopTimeUpdate]) -> Result<()> {
+    fn predicted(
+        &mut self,
+        conn: &Connection,
+        now: i64,
+        cancelled: bool,
+        updates: &[StopTimeUpdate],
+    ) -> Result<()> {
         if let Some(pattern) = self.pattern.clone() {
             let delays = read_delays(&pattern, self.start, now, updates);
             if let Some(first) = delays.first_seq() {
                 self.agency_served(conn, first, now)?;
             }
-            if !delays.is_empty() && self.agency_logged.differs(&delays, &pattern.stops, PREDICTION_LOG_SECS) {
+            if !delays.is_empty() && self.agency_logged.differs(&delays, &pattern.stops, PREDICTION_LOG_SECS)
+            {
                 conn.prepare_cached("INSERT OR REPLACE INTO agency_predictions VALUES (?1, ?2, ?3)")?
                     .execute(params![self.id, now, delays.encode()])?;
                 self.agency_logged = delays.clone();
@@ -421,7 +447,13 @@ mod tests {
             INSERT INTO runs (id, feed_id, service_date, trip_id, day_start, last_seen) VALUES (1, 1, 'd', 't', 0, 0);").unwrap();
         let shape = Shape::new(vec![at(0.0), at(3000.0)]);
         let stops = (0..4)
-            .map(|i| PatternStop { seq: i + 1, stop_id: format!("s{i}"), arr: i as i32 * 100, dep: i as i32 * 100, along: i as f64 * 1000.0 })
+            .map(|i| PatternStop {
+                seq: i + 1,
+                stop_id: format!("s{i}"),
+                arr: i as i32 * 100,
+                dep: i as i32 * 100,
+                along: i as f64 * 1000.0,
+            })
             .collect();
         let run = Run {
             id: 1,
@@ -490,7 +522,13 @@ mod tests {
         let (conn, mut run) = setup();
         // Stamped a day late, as Calgary sometimes does.
         let day = 86_400;
-        run.predicted(&conn, START + 110, false, &[update(2, START + 120 + day), update(3, START + 220 + day)]).unwrap();
+        run.predicted(
+            &conn,
+            START + 110,
+            false,
+            &[update(2, START + 120 + day), update(3, START + 220 + day)],
+        )
+        .unwrap();
         assert_eq!(run.delay, Some(20));
         run.predicted(&conn, START + 140, false, &[update(3, START + 230 + day)]).unwrap();
         assert_eq!(events(&conn), [(2, 20)]);

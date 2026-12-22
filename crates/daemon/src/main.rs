@@ -46,7 +46,12 @@ async fn main() -> Result<()> {
         let feed_id = db::feed_id(&conn, &key, &feed.name)?;
         info!(feed = key, "following");
         tasks.spawn(static_feed::run(
-            conn, feed_id, key.clone(), config.clone(), feed.clone(), client.clone(),
+            conn,
+            feed_id,
+            key.clone(),
+            config.clone(),
+            feed.clone(),
+            client.clone(),
         ));
         let conn = db::open(&config.database)?;
         let period = Duration::from_secs(config.realtime_poll_secs);
@@ -81,11 +86,8 @@ async fn follow_realtime(
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
-        let (v, t, a) = tokio::join!(
-            get(&mut vehicles, &client),
-            get(&mut trips, &client),
-            get(&mut alerts, &client)
-        );
+        let (v, t, a) =
+            tokio::join!(get(&mut vehicles, &client), get(&mut trips, &client), get(&mut alerts, &client));
         let now = jiff::Timestamp::now().as_second();
         // A failure in one source must not hold back the others.
         block_in_place(|| {

@@ -36,6 +36,8 @@ export function create(container, on) {
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: feed.attribution }), wide.matches ? 'bottom-left' : 'bottom-right');
   map.on('style.load', setup);
+  // The credit stays one tap away on phones instead of covering the map.
+  if (!wide.matches) map.once('load', () => map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
   map.on('click', click);
   map.on('mousemove', (e) => {
     if (ready) map.getCanvas().style.cursor = hit(e.point, 4) ? 'pointer' : '';
@@ -78,6 +80,7 @@ function setup() {
       map.addImage(`e-${state}${suffix}`, vehicleIcon(c.paper, c[state], nose), { pixelRatio: 2 });
     }
   }
+  map.addImage('ghost', vehicleIcon(c.paper, c.net, false), { pixelRatio: 2 });
   for (const [id, d] of Object.entries(data)) map.addSource(id, { type: 'geojson', data: d });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
   const add = (layer) => map.addLayer(layer);
@@ -90,7 +93,7 @@ function setup() {
   add({ id: 'route-casing', type: 'line', source: 'route', layout: round, paint: { 'line-color': c.paper, 'line-width': 8 } });
   add({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': ['coalesce', ['get', 'color'], c.ink], 'line-width': 4 } });
   add({ id: 'trails', type: 'line', source: 'trails', layout: round, paint: {
-    'line-color': ['case', ['get', 'ghost'], c.unknown, c.early], 'line-width': 5, 'line-opacity': 0.55 } });
+    'line-color': ['case', ['get', 'ghost'], c.net, c.early], 'line-width': 5, 'line-opacity': 0.55 } });
   add({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13.5, paint: {
     'circle-radius': ['interpolate', ['linear'], ['zoom'], 13.5, 2.5, 17, 7], 'circle-color': c.paper, 'circle-stroke-color': c.net, 'circle-stroke-width': 1.5 } });
   add({ id: 'routeStops', type: 'circle', source: 'routeStops', minzoom: 11, paint: {
@@ -102,7 +105,7 @@ function setup() {
     'icon-allow-overlap': true, 'icon-rotation-alignment': 'map', 'text-font': FONT, 'text-optional': true,
     'text-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 9.5, 0.36, 13, 0.9], 'icon-rotate': ['get', 'bearing'],
   };
-  add({ id: 'ghosts', type: 'symbol', source: 'ghosts', layout: { ...label, 'icon-image': 'e-unknown', 'icon-size': 0.8, 'text-field': ['get', 'label'], 'text-size': 10 }, paint: { 'text-color': c.ink } });
+  add({ id: 'ghosts', type: 'symbol', source: 'ghosts', layout: { ...label, 'icon-image': 'ghost', 'icon-size': 0.8, 'text-field': ['get', 'label'], 'text-size': 10 }, paint: { 'text-color': c.ink } });
   add({ id: 'vehicles', type: 'symbol', source: 'vehicles', layout: {
     ...label, 'icon-image': ['get', 'icon'], 'symbol-sort-key': ['get', 'order'],
     'text-field': ['step', ['zoom'], '', 11.8, ['get', 'label']], 'text-size': ['interpolate', ['linear'], ['zoom'], 11.8, 8, 14, 11],
@@ -173,12 +176,13 @@ function padding(extra = 40) {
     : { left: extra, right: extra, top: 100 + extra / 2, bottom: Math.min(sheet.height, innerHeight * 0.55) + extra / 2 };
 }
 export function fit(coordinates) {
-  if (!coordinates.length) return;
+  if (!map || !coordinates.length) return;
   const b = new maplibregl.LngLatBounds();
   coordinates.forEach((c) => b.extend(c));
   map.fitBounds(b, { padding: padding(), maxZoom: 15, duration: 600 });
 }
 export function flyTo(lon, lat, zoom = 15) {
+  if (!map) return;
   const p = padding(0);
   map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: 600 });
 }

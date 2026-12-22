@@ -21,7 +21,7 @@ export function svg(tag, props, ...children) {
   return el;
 }
 
-export const feed = { key: null, name: '', attribution: '', offset: 0 };
+export const feed = { key: null, name: '', attribution: '', offset: 0, lostUrl: null };
 export const lines = new Map();
 
 export async function getJSON(url, signal) {
@@ -108,6 +108,8 @@ export function badge(line, { small = false, link = false } = {}) {
     style: color ? { background: color } : null,
   }, lineName(line));
 }
+export const isTrain = (line) => { const kind = lines.get(line)?.kind; return kind != null && kind !== 3; };
+export const modelName = (m) => (m ? `${m.name}, built ${m.built}` : null);
 /** Calgary shouts its headsigns. */
 export const calm = (s) => (s && s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s/(.-])\p{L}/gu, (c) => c.toUpperCase()) : s ?? '');
 

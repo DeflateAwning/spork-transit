@@ -8,10 +8,11 @@ use rusqlite::{Row, named_params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use spork_core::schedule::AgencyDelays;
-use spork_core::time::{days_before, service_day_start};
+use spork_core::time::{days_before, local_date, service_day_start};
 
 use crate::arrivals::{self, StopForecast};
 use crate::state::{ApiError, ApiResult, App, Ctx};
+use crate::vehicles;
 
 /// Keep showing a vehicle this long after its last report, so that it fades
 /// rather than vanishes.
@@ -43,7 +44,8 @@ pub struct Run {
 }
 
 impl Run {
-    pub const COLUMNS: &str = "r.id, r.trip_id, r.service_date, r.line, r.direction, r.headsign, r.pattern_id,
+    pub const COLUMNS: &str =
+        "r.id, r.trip_id, r.service_date, r.line, r.direction, r.headsign, r.pattern_id,
         r.start_secs, r.day_start, r.vehicle_id, r.cancelled, r.last_seen, r.pos_ts, r.moved_at,
         r.lat, r.lon, r.along_m, r.delay";
 
@@ -164,7 +166,7 @@ fn place(ctx: &Ctx, run: Run) -> ApiResult<Option<Vehicle>> {
     Ok(pattern.shape.point_at(along).map(|p| vehicle(p.lat, p.lon, bearing, run.last_seen, true)))
 }
 
-pub async fn vehicles(State(app): State<Arc<App>>, Path(feed): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn all(State(app): State<Arc<App>>, Path(feed): Path<String>) -> ApiResult<Json<Value>> {
     app.feed(feed, |ctx| Ok(json!({ "now": ctx.now, "vehicles": current(ctx, None)? }))).await
 }
 
@@ -217,7 +219,7 @@ pub async fn history(
                 }));
             }
         }
-        Ok(json!({ "since": since + shift, "date": past.to_string(), "now": ctx.now, "runs": out }))
+        Ok(json!({ "since": since + shift, "date": local_date(since, &ctx.tz)?.to_string(), "now": ctx.now, "runs": out }))
     })
     .await
 }
@@ -238,10 +240,10 @@ pub async fn run(
         if let Some(pattern) = run.pattern_id.map(|p| ctx.pattern(p)).transpose()? {
             let forecasts = arrivals::forecast_run(ctx, &run, &pattern)?;
             let actual = arrivals::served(ctx, run.id)?;
-            let mut name = ctx.conn.prepare_cached("SELECT name FROM stops WHERE version_id = ?1 AND stop_id = ?2")?;
+            let mut name =
+                ctx.conn.prepare_cached("SELECT name FROM stops WHERE version_id = ?1 AND stop_id = ?2")?;
             for (i, stop) in pattern.stops.iter().enumerate() {
-                let name: Option<String> =
-                    name.query_row((ctx.version, &stop.stop_id), |r| r.get(0)).ok();
+                let name: Option<String> = name.query_row((ctx.version, &stop.stop_id), |r| r.get(0)).ok();
                 let StopForecast { forecast, passed, skipped } = &forecasts[i];
                 stops.push(json!({
                     "stop": stop.stop_id,
@@ -265,6 +267,7 @@ pub async fn run(
             "line": run.line,
             "headsign": run.headsign,
             "vehicle_id": run.vehicle_id,
+            "model": run.vehicle_id.as_deref().and_then(|v| vehicles::model(ctx, v)),
             "cancelled": run.cancelled,
             "last_seen": run.last_seen,
             "moved_at": run.moved_at,

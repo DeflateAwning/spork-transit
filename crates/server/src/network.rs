@@ -27,7 +27,9 @@ pub struct Line {
 pub fn all_lines(ctx: &Ctx) -> ApiResult<Vec<Line>> {
     let mut lines = ctx
         .conn
-        .prepare_cached("SELECT line, short_name, long_name, route_type, color FROM lines WHERE version_id = ?1")?
+        .prepare_cached(
+            "SELECT line, short_name, long_name, route_type, color FROM lines WHERE version_id = ?1",
+        )?
         .query_map([ctx.version], |r| {
             Ok(Line { line: r.get(0)?, short: r.get(1)?, long: r.get(2)?, kind: r.get(3)?, color: r.get(4)? })
         })?
@@ -183,7 +185,7 @@ pub async fn line(
         for (direction, pattern_id, headsign, _) in variants {
             let pattern = ctx.pattern(pattern_id)?;
             // Variants are ordered by frequency, so the first defines the stops.
-            if !directions.contains_key(&direction) {
+            if let std::collections::btree_map::Entry::Vacant(e) = directions.entry(direction) {
                 let mut stops = Vec::new();
                 for s in &pattern.stops {
                     let found = stop_info.query_row(params![ctx.version, s.stop_id], |r| {
@@ -192,7 +194,7 @@ pub async fn line(
                     });
                     stops.extend(found.ok());
                 }
-                directions.insert(direction, Direction { headsign, stops, shapes: vec![], lengths: vec![] });
+                e.insert(Direction { headsign, stops, shapes: vec![], lengths: vec![] });
             }
             let d = directions.get_mut(&direction).expect("just inserted");
             let key = (pattern.shape.length() * 100.0) as i64;

@@ -5,7 +5,14 @@ use anyhow::{Context, Result, bail};
 use jiff::tz::TimeZone;
 use rusqlite::{Connection, OptionalExtension, params};
 
-const SCHEMA_VERSION: i64 = 1;
+/// Applied in order; `PRAGMA user_version` counts how many have run. Append
+/// only: databases already in use have run the earlier ones.
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    // Finding which vehicle someone was on, for lost items.
+    "CREATE INDEX stop_events_by_stop ON stop_events(stop_id, ts);
+     CREATE INDEX runs_by_vehicle ON runs(feed_id, vehicle_id, last_seen);",
+];
 
 /// Open the database, creating it on first use. WAL mode lets the server read
 /// while the daemon writes.
@@ -13,8 +20,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut conn =
-        Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     conn.busy_timeout(Duration::from_secs(20))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -31,20 +37,21 @@ pub fn open_in_memory() -> Result<Connection> {
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
-    let version = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
-    if version(conn)? == SCHEMA_VERSION {
+    let version =
+        |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).map(|v| v as usize);
+    if version(conn)? == MIGRATIONS.len() {
         return Ok(());
     }
     // Take the write lock first: daemon and server may start together.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    match version(&tx)? {
-        0 => {
-            tx.execute_batch(include_str!("schema.sql"))?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        SCHEMA_VERSION => {}
-        other => bail!("database schema {other} is newer than this program ({SCHEMA_VERSION})"),
+    let done = version(&tx)?;
+    if done > MIGRATIONS.len() {
+        bail!("the database is from a newer version of this program");
     }
+    for sql in &MIGRATIONS[done..] {
+        tx.execute_batch(sql)?;
+    }
+    tx.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
     tx.commit()?;
     Ok(())
 }

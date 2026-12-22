@@ -1,28 +1,83 @@
 # Spork Transit
 
-Log everything a transit agency publishes, then use that history to answer
-"when is my bus *actually* going to show up?"
+Logs everything a transit agency publishes, then uses that history to answer
+"when is my bus *actually* going to show up?" Set up for Calgary Transit; other
+GTFS feeds can be added in `spork.toml`.
 
-The project is being rebuilt from scratch in Rust. The previous Flask prototype
-is in the git history before this commit.
+Two programs share one SQLite database:
 
-## Scope
+* **spork-daemon** polls the GTFS-Realtime feeds (vehicle positions, trip
+  updates, alerts) and logs them, and keeps every version of the GTFS schedule.
+  Nothing is overwritten.
+* **spork-server** serves the web app and its JSON API. It can be restarted
+  without interrupting logging.
 
-Two processes sharing one database:
+## Running
 
-* **daemon**: continually polls GTFS-Realtime (vehicle positions, trip updates,
-  alerts) and logs it, and archives every new version of the static GTFS feed.
-  Nothing is overwritten; new versions are added alongside old ones.
-* **server**: serves a mobile-first web UI and the JSON API behind it.
+Needs a recent stable Rust toolchain and a C compiler (for the bundled SQLite).
 
-The first feed is Calgary Transit. Feeds are configuration, so more can be added.
+```sh
+cargo build --release
+./target/release/spork-daemon                          # leave running
+./target/release/spork-server                          # http://127.0.0.1:8080
+```
 
-### UI goals
+Run both from this directory, or pass `--config path/to/spork.toml` (paths in
+the config are relative to the working directory). History only accumulates
+while the daemon runs, so the comparisons and arrival ranges improve over the
+first few weeks.
 
-* See all routes and all vehicles on a map
-* Filter to a route and replay its vehicles over the past hour
-* Compare today's vehicles with the same scheduled trips on previous days
-* Nearby vehicles and stops from the current location, or any point on the map
-* Scheduled and predicted arrivals, with confidence intervals from past trips
-* Alerts per line, including when they started and ended
-* Search for lines and stops
+**On a phone:** `--listen 0.0.0.0:8080` makes the app reachable on your network.
+Browsers only share location over HTTPS, so "near me" also needs a TLS proxy,
+for example `tailscale serve 8080` or `caddy reverse-proxy --from
+transit.example.com --to :8080`. The app has no login; think before exposing it.
+
+**Keep the system's `tzdata` current.** Alberta stopped changing its clocks in
+2026. With older data every bus appears an hour off; a unit test checks for it.
+
+## What it shows
+
+* Every route and vehicle, coloured by delay. Outlined markers have no GPS and
+  are placed by schedule and reported delay; Calgary's trains are all like this.
+* A line: its vehicles, alerts, and a replay of the past hour, optionally next
+  to the same hour on an earlier day.
+* A trip: delay along the route against the same trip on earlier days, and where
+  it was at this time on those days.
+* A stop, your location, or any point on the map: upcoming departures with the
+  schedule, likely time, and an 80% range.
+* Lost items: which buses served a stop around a given time, by unit number and
+  model, and where each has been since.
+* Alerts with start, end, and past alerts.
+* Feed health: last refresh, refresh rate, and uptime from the past hour to all
+  time. Time when the daemon was off is shown as unmonitored, not as downtime.
+
+## How arrival ranges work
+
+`crates/core/src/predict.rs`. Every past trip on the same line and direction is
+one example of how delay changes along the route. Examples are weighted by time
+of day, kind of day, age, and how similar their delay was at the vehicle's
+current stop; the range is the weighted 10th to 90th percentile. A prior centred
+on the agency's own estimate keeps ranges honest while there is little history.
+Unit tests check 80% coverage on simulated trips; it has not yet been measured
+against real arrivals.
+
+## Quirks of Calgary's feeds
+
+* Nearly all vehicle timestamps are garbage, so the feed's timestamp is used.
+* Trip updates are often published half-written. Intact entries are kept.
+* Some predictions carry the wrong date and are moved to the nearest day.
+* Realtime route ids lack the schedule-period suffix (`3`, not `3-20803`).
+* Buses stay listed after parking; after 15 minutes still they show as parked.
+* Trains have no positions or unit numbers.
+
+## Not done
+
+* `frequencies.txt` (headway-based schedules).
+* Holidays count as ordinary weekdays when picking similar days.
+* Old data is never pruned. Expect very roughly 100 MB per weekday for Calgary.
+
+## Credits
+
+Transit data: Open Government Licence – City of Calgary. Map: OpenFreeMap,
+OpenMapTiles, OpenStreetMap. Map renderer: MapLibre GL JS (vendored in
+`crates/server/web/vendor`). Bus models: transit55.ca.

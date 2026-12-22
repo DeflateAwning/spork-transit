@@ -168,8 +168,7 @@ pub fn decode_feed(mut buf: &[u8]) -> Feed {
             continue;
         }
         let Ok(len) = decode_varint(&mut buf) else { return feed };
-        let Some((body, rest)) = usize::try_from(len).ok().and_then(|n| buf.split_at_checked(n))
-        else {
+        let Some((body, rest)) = usize::try_from(len).ok().and_then(|n| buf.split_at_checked(n)) else {
             return feed;
         };
         buf = rest;

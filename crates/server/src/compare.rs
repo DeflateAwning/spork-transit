@@ -114,8 +114,11 @@ fn position_at(ctx: &Ctx, run: &Run, ts: i64) -> ApiResult<Option<Value>> {
             None => None,
         })
     };
-    let before = fix("SELECT ts, lat, lon, delay FROM positions WHERE run_id = ?1 AND ts <= ?2 ORDER BY ts DESC LIMIT 1")?;
-    let after = fix("SELECT ts, lat, lon, delay FROM positions WHERE run_id = ?1 AND ts > ?2 ORDER BY ts LIMIT 1")?;
+    let before = fix(
+        "SELECT ts, lat, lon, delay FROM positions WHERE run_id = ?1 AND ts <= ?2 ORDER BY ts DESC LIMIT 1",
+    )?;
+    let after =
+        fix("SELECT ts, lat, lon, delay FROM positions WHERE run_id = ?1 AND ts > ?2 ORDER BY ts LIMIT 1")?;
     let (Some(a), Some(b)) = (before, after) else { return Ok(None) };
     if b.0 - a.0 > 600 {
         return Ok(None);

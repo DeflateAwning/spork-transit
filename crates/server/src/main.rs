@@ -9,6 +9,7 @@ mod network;
 mod places;
 mod state;
 mod status;
+mod vehicles;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -48,9 +49,11 @@ async fn main() -> Result<()> {
         .route("/network", get(network::shapes))
         .route("/stops", get(network::stops))
         .route("/stops/{stop}", get(places::stop))
-        .route("/vehicles", get(live::vehicles))
+        .route("/vehicles", get(live::all))
         .route("/runs/{run}", get(live::run))
         .route("/runs/{run}/compare", get(compare::compare))
+        .route("/stops/{stop}/departed", get(vehicles::departed))
+        .route("/vehicles/{vehicle}", get(vehicles::vehicle))
         .route("/nearby", get(places::nearby))
         .route("/search", get(places::search))
         .route("/alerts", get(alerts::list))

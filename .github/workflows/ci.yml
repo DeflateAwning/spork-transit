@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      # A test checks Alberta's 2026 time zone change, which needs current data.
+      - run: sudo apt-get update && sudo apt-get install -y tzdata
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --profile https config --quiet
+      - run: docker compose build
+      # Leaves out the daemon and certbot, which would contact outside services.
+      - name: Start the server and nginx
+        run: docker compose --profile https up -d --wait --wait-timeout 120 server nginx
+      - name: Check that they answer
+        run: |
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/ | grep -q '<title>Spork Transit'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-connrefused http://127.0.0.1/)" = 302
+      - if: failure()
+        run: docker compose --profile https logs
